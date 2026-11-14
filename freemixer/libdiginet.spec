@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # libdiginet, the protocol of the Digidesign Control|24 and ProControl surfaces, and
 # libdiginet-transport, the wire under it, from one source and one version; diginet-tools
-# carries diginet-probe and diginet-packet-helper.
+# carries diginet-probe, diginet-census and diginet-packet-helper.
 Name:           libdiginet
-Version:        0.1.9
+Version:        0.1.10
 # The sonames' majors. rpm derives this package's provides and every consumer's requires from
 # them. They copy DIGINET_ABI and DIGINET_TRANSPORT_ABI of include/diginet/diginet.h, and
 # tests/conformance-packaging.sh (in make test) refuses a copy that disagrees.
@@ -13,13 +13,15 @@ Release:        1%{?dist}
 Summary:        Drive a Digidesign Control|24 or ProControl surface from Linux
 
 License:        GPL-3.0-or-later
-URL:            https://github.com/FreeMixer/libdiginet
-Source0:        https://github.com/FreeMixer/libdiginet/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
+URL:            https://github.com/Open-Mixer/libdiginet
+Source0:        %{url}/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
 
 BuildRequires:  gcc
 BuildRequires:  make
 BuildRequires:  git-core
 BuildRequires:  pkgconf-pkg-config
+# %%{_sysusersdir}, where the group diginet is declared
+BuildRequires:  systemd-rpm-macros
 
 %description
 libdiginet speaks DigiNet, the raw Ethernet protocol of the Digidesign Control|24 and
@@ -45,7 +47,7 @@ libdiginet-emu, a static desk emulator with its headers and pkg-config file, for
 without a desk.
 
 %package -n diginet-tools
-Summary:        diginet-probe and diginet-packet-helper for a Control|24 or ProControl
+Summary:        diginet-probe, diginet-census and diginet-packet-helper for a Control|24 or ProControl
 Requires:       %{name}%{?_isa} = %{version}-%{release}
 
 %description -n diginet-tools
@@ -54,12 +56,17 @@ lights a lamp, writes a scribble strip, logs and decodes every key, touch and tu
 with a summary of what the desk answered. It is installed with the one capability it needs
 to open a packet socket, cap_net_raw.
 
+diginet-census walks every control of the desk, one by one, with an operator at the desk: it
+waits for each button, fader, touch cap, V-Pot and the jog, writes each lamp, ring, meter,
+scribble strip and the counter and asks, and records what the desk sent, in a form the library's
+test suite reads back.
+
 diginet-packet-helper opens the packet socket that hears a desk on every network interface and
 hands it to the program that started it, so that program needs no capability. It is installed
 with cap_net_raw and nothing else.
 
 %prep
-%autosetup -n %{name}-%{version}
+%autosetup -n libdiginet-%{version}
 
 %build
 %make_build CFLAGS="%{optflags}" LDFLAGS="%{build_ldflags}" shared
@@ -68,6 +75,8 @@ with cap_net_raw and nothing else.
 # not %%make_install: it names the `install` target (the static archives) as well
 make DESTDIR=%{buildroot} PREFIX=%{_prefix} LIBDIR=%{_libdir} INCDIR=%{_includedir} \
   BINDIR=%{_bindir} DATADIR=%{_datadir} MANDIR=%{_mandir} install-shared
+
+install -D -m 644 packaging/diginet-tools.sysusers %{buildroot}%{_sysusersdir}/diginet-tools.conf
 
 #%check
 #make CFLAGS="%{optflags}" test
@@ -81,7 +90,8 @@ make DESTDIR=%{buildroot} PREFIX=%{_prefix} LIBDIR=%{_libdir} INCDIR=%{_included
 %{_libdir}/libdiginet-transport.so.%{tabi}
 
 %files devel
-%doc BUILDING.md docs/protocol.md
+%license LICENSE
+%doc README.md
 %dir %{_includedir}/diginet
 %dir %{_includedir}/diginet/transport
 %dir %{_includedir}/diginet/testsupport
@@ -98,13 +108,25 @@ make DESTDIR=%{buildroot} PREFIX=%{_prefix} LIBDIR=%{_libdir} INCDIR=%{_included
 %{_datadir}/diginet/diginet.ksy
 
 %files -n diginet-tools
-%doc docs/probe.md
-%caps(cap_net_raw=ep) %{_bindir}/diginet-probe
-%caps(cap_net_raw=ep) %{_bindir}/diginet-packet-helper
+%license LICENSE
+%doc README.md
+# Only root and the group diginet may run the three binaries that carry cap_net_raw: whoever runs
+# them gets a packet socket. The group comes from the sysusers file below.
+%attr(0750,root,diginet) %caps(cap_net_raw=ep) %{_bindir}/diginet-probe
+%attr(0750,root,diginet) %caps(cap_net_raw=ep) %{_bindir}/diginet-census
+%attr(0750,root,diginet) %caps(cap_net_raw=ep) %{_bindir}/diginet-packet-helper
+%{_sysusersdir}/diginet-tools.conf
 %{_mandir}/man1/diginet-probe.1*
+%{_mandir}/man1/diginet-census.1*
 %{_mandir}/man1/diginet-packet-helper.1*
 
 %changelog
+* Fri Nov 13 2026 Pau Aliagas <linuxnow@gmail.com> - 0.1.10-1
+- diginet-census and the census inventory (diginet_census.h): every control of a Control|24
+  (1168: 556 the desk sends, 612 the host writes; the section buttons from ReaControl24's map)
+  walked with an operator at the desk, and the desk's record read back as a test
+- The library's ABI is unchanged (additions only)
+
 * Thu Nov 05 2026 Yann Collette <ycollette.nospam@free.fr> - 0.1.9-1
 - update to 0.1.9-1
 
