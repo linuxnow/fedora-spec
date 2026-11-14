@@ -1,21 +1,27 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 Name: omx-contract
-Version: 3.9.1
+Version: 3.18.1
 Release: 1%{?dist}
 # the command carries ajv and its dependencies (vendor/): MIT, and BSD-3-Clause for fast-uri
 License: GPL-3.0-or-later AND MIT AND BSD-3-Clause
-Summary: One shared source of truth for every FreeMixer knob, range and default
-URL: https://github.com/FreeMixer/omx-contract
+Summary: One shared source of truth for every OpenMixer knob, range and default
+URL: https://github.com/Open-Mixer/omx-contract
 BuildArch: noarch
 
-Source0: %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
+Source0: %{url}/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
 
 BuildRequires: gcc
 BuildRequires: make
 BuildRequires: sed
 BuildRequires: tar
 BuildRequires: gzip
+# the library modules are TypeScript (src/lib/*.mts), built into lib/*.mjs by `make build-lib`; node's own types and
+# ajv's come from the tarballs in vendor/, unpacked for the build only (no network)
+BuildRequires: nodejs
+BuildRequires: (typescript >= 4.8.4 with typescript < 7)
+# the Python readers' package (python3-omx-contract) installs under python3_sitelib
+BuildRequires: python3-devel
 
 Requires: nodejs
 # the command reads the installed contract directory, omx-contract's own files among them
@@ -30,7 +36,7 @@ Provides: bundled(nodejs-require-from-string) = 2.0.2
 
 %description
 A fader range, a default, a plugin parameter, a supported sample rate: in
-FreeMixer each of these is written down once, in omx-contract, and everything
+OpenMixer each of these is written down once, in omx-contract, and everything
 else reads it. That is why the console, the DSP library and the plugins agree
 on what a knob does and how far it turns. The declarations are plain JSON with
 a JSON Schema, so tools in any language can read them, and they are rendered
@@ -42,11 +48,13 @@ install their definitions into as one checked set.
 
 %package data
 License: GPL-3.0-or-later
-Summary: The FreeMixer declarations a reader reads at run time: contract directory, schema, json
+Summary: The OpenMixer declarations a reader reads at run time: contract directory, schema, json
 # the files every reader of the contract directory reads at run time, the same on every architecture
+# 3.13.0: OMX_PLUGIN_FACE_IDS is installed by omx-plugins-contract 0.19.3 on; an older one leaves it declared by no one
+Conflicts: omx-plugins-contract < 0.19.3~
 
 %description data
-The files a program reads at run time to know the FreeMixer declarations:
+The files a program reads at run time to know the OpenMixer declarations:
 omx-contract's own package of the contract directory
 (share/omx-contract/contract.d/3/omx-contract/, where every owner installs its
 definitions beside it), the JSON Schema, the resolved json render, the
@@ -54,9 +62,104 @@ vocabulary's schema fragment and the resource hints' Turtle, under
 share/omx-contract. A package that reads them at run time requires this one,
 never the development package.
 
+%package -n python3-omx-contract
+License: GPL-3.0-or-later
+Summary: omx-contract's readers for Python: import omx_contract.catalog, .scale, .clap
+BuildArch: noarch
+# the three readers use the standard library alone; the catalogs they read are each owner's
+Requires: python3
+
+%description -n python3-omx-contract
+The Python package omx_contract: omx_contract.catalog reads an owner's catalogs
+(the sentence of a code in a language, falling back to its English source),
+omx_contract.scale is the position law of a control (scale_position,
+scale_value), omx_contract.clap the CLAP identifiers and numbers the headers
+declare. A program writes `import omx_contract.catalog` instead of loading a
+file by its path. Each submodule is the file omx-contract-data ships under
+share/omx-contract, byte for byte; those files stay there for one release.
+Its documentation is on openmixer.org.
+
+%package langpack-ca
+License: GPL-3.0-or-later
+Summary: The Catalan sentences of the OpenMixer declarations' codes and words
+Requires: %{name}-data = %{version}-%{release}
+Supplements: (%{name}-data and langpacks-ca)
+
+%description langpack-ca
+The Catalan catalog of omx-contract's codes and words
+(share/omx-contract/catalogs/ca.json): a surface shows these sentences on a
+host in that language, and the English source sentence for any key the
+catalog lacks. Installed with omx-contract-data when the host carries the
+Catalan langpacks.
+
+%package langpack-es
+License: GPL-3.0-or-later
+Summary: The Spanish sentences of the OpenMixer declarations' codes and words
+Requires: %{name}-data = %{version}-%{release}
+Supplements: (%{name}-data and langpacks-es)
+
+%description langpack-es
+The Spanish catalog of omx-contract's codes and words
+(share/omx-contract/catalogs/es.json): a surface shows these sentences on a
+host in that language, and the English source sentence for any key the
+catalog lacks. Installed with omx-contract-data when the host carries the
+Spanish langpacks.
+
+%package langpack-fr
+License: GPL-3.0-or-later
+Summary: The French sentences of the OpenMixer declarations' codes and words
+Requires: %{name}-data = %{version}-%{release}
+Supplements: (%{name}-data and langpacks-fr)
+
+%description langpack-fr
+The French catalog of omx-contract's codes and words
+(share/omx-contract/catalogs/fr.json): a surface shows these sentences on a
+host in that language, and the English source sentence for any key the
+catalog lacks. Installed with omx-contract-data when the host carries the
+French langpacks.
+
+%package langpack-de
+License: GPL-3.0-or-later
+Summary: The German sentences of the OpenMixer declarations' codes and words
+Requires: %{name}-data = %{version}-%{release}
+Supplements: (%{name}-data and langpacks-de)
+
+%description langpack-de
+The German catalog of omx-contract's codes and words
+(share/omx-contract/catalogs/de.json): a surface shows these sentences on a
+host in that language, and the English source sentence for any key the
+catalog lacks. Installed with omx-contract-data when the host carries the
+German langpacks.
+
+%package langpack-it
+License: GPL-3.0-or-later
+Summary: The Italian sentences of the OpenMixer declarations' codes and words
+Requires: %{name}-data = %{version}-%{release}
+Supplements: (%{name}-data and langpacks-it)
+
+%description langpack-it
+The Italian catalog of omx-contract's codes and words
+(share/omx-contract/catalogs/it.json): a surface shows these sentences on a
+host in that language, and the English source sentence for any key the
+catalog lacks. Installed with omx-contract-data when the host carries the
+Italian langpacks.
+
+%package langpack-pt
+License: GPL-3.0-or-later
+Summary: The Portuguese sentences of the OpenMixer declarations' codes and words
+Requires: %{name}-data = %{version}-%{release}
+Supplements: (%{name}-data and langpacks-pt)
+
+%description langpack-pt
+The Portuguese catalog of omx-contract's codes and words
+(share/omx-contract/catalogs/pt.json): a surface shows these sentences on a
+host in that language, and the English source sentence for any key the
+catalog lacks. Installed with omx-contract-data when the host carries the
+Portuguese langpacks.
+
 %package devel
 License: GPL-3.0-or-later
-Summary: Headers and pkg-config file to build on the FreeMixer declarations
+Summary: Headers and pkg-config file to build on the OpenMixer declarations
 # the C headers need no node; the union of the contract directory is read by the command
 Requires: %{name}-data = %{version}-%{release}
 Recommends: %{name} = %{version}-%{release}
@@ -75,13 +178,15 @@ omx-contract-data, which it requires. A consumer requires it at a floor, the
 lowest release whose declarations it builds against.
 
 %prep
-%autosetup
+%autosetup -n omx-contract-%{version}
 
 %build
 %make_build
 
 %install
 %make_install PREFIX=%{_prefix} INCLUDEDIR=%{_includedir} DATADIR=%{_datadir}
+%{__make} install-rpm-macros DESTDIR=%{buildroot} PREFIX=%{_prefix} RPMMACRODIR=%{_rpmmacrodir}
+%{__make} install-python DESTDIR=%{buildroot} PYTHONDIR=%{python3_sitelib}
 %{__make} install-cli DESTDIR=%{buildroot} PREFIX=%{_prefix} DATADIR=%{_datadir} BINDIR=%{_bindir} CLIDIR=%{_prefix}/lib/omx-contract MANDIR=%{_mandir}
 
 %check
@@ -89,19 +194,48 @@ lowest release whose declarations it builds against.
 
 %files
 %license LICENSE
+%doc README.md
 %{_bindir}/omx-contract
 %{_prefix}/lib/omx-contract/
 %{_mandir}/man1/omx-contract.1*
 
 %files data
 %license LICENSE
+%doc README.md
 %dir %{_datadir}/omx-contract
 %{_datadir}/omx-contract/contract.d/
 %{_datadir}/omx-contract/omx-contract.schema.json
 %{_datadir}/omx-contract/omx-contract.json
 %{_datadir}/omx-contract/omx-vocabulary.schema.json
 %{_datadir}/omx-contract/omx_contract.py
+%{_datadir}/omx-contract/omx_contract_catalog.py
+%{_datadir}/omx-contract/omx_contract_scale.py
+%{_datadir}/omx-contract/scale-vectors.json
+%{_datadir}/omx-contract/languages.json
+%dir %{_datadir}/omx-contract/catalogs
 %{_datadir}/omx-contract/omx-resource-hints.ttl
+
+%files -n python3-omx-contract
+%license LICENSE
+%{python3_sitelib}/omx_contract/
+
+%files langpack-ca
+%{_datadir}/omx-contract/catalogs/ca.json
+
+%files langpack-es
+%{_datadir}/omx-contract/catalogs/es.json
+
+%files langpack-fr
+%{_datadir}/omx-contract/catalogs/fr.json
+
+%files langpack-de
+%{_datadir}/omx-contract/catalogs/de.json
+
+%files langpack-it
+%{_datadir}/omx-contract/catalogs/it.json
+
+%files langpack-pt
+%{_datadir}/omx-contract/catalogs/pt.json
 
 %files devel
 %license LICENSE
@@ -109,8 +243,117 @@ lowest release whose declarations it builds against.
 %{_includedir}/omxcontract/
 %{_datadir}/omx-contract/install-contract-dir.sh
 %{_datadir}/pkgconfig/omx-contract.pc
+%{_rpmmacrodir}/macros.omx-contract
 
 %changelog
+* Fri Nov 13 2026 Pau Aliagas <linuxnow@gmail.com> - 3.18.1-1
+- python3-omx-contract (#28), one package on RPM and DEB from the same source:
+  omx_contract in the interpreter's site-packages with catalog, scale and clap
+  as submodules, each the share/omx-contract reader byte for byte, so a
+  program writes import omx_contract.catalog instead of loading a file by its
+  path; the share/omx-contract readers stay installed for this release
+- npm: ./catalog names its types and ./contract-dir exports loadContractDir
+- Schema 3.18.0, unchanged; the -devel floors stay: omx-dsp-devel before
+  0.25.0, omx-clap-core-devel before 0.13.0 and omx-plugins-devel before 0.13.0.
+
+* Fri Nov 13 2026 Pau Aliagas <linuxnow@gmail.com> - 3.18.0-1
+- Schema 3.18.0: a reply code may declare itself transient (transient: true),
+  the refusal one the same request may be taken past later; the package
+  vocabulary header has <CODE>_TRANSIENT 1 for it and the TS render the
+  property (plugin-hostd-protocol#23).
+- The schemas are identified on openmixer.org
+  (https://openmixer.org/schema/omx-contract/<ref>/<file>); a contract file
+  naming the code host's address is still read. An issue may name FreeMixer
+  or Open-Mixer. The organisation's name is Open-Mixer in addresses and
+  OpenMixer in prose.
+- The -devel floors stay: omx-dsp-devel before 0.25.0, omx-clap-core-devel
+  before 0.13.0 and omx-plugins-devel before 0.13.0.
+
+* Thu Nov 12 2026 Pau Aliagas <linuxnow@gmail.com> - 3.17.1-1
+- share/omx-contract/omx_contract_scale.py, the Python twin of the
+  position-law reader (#20): scale_position and scale_value for every law the
+  contract declares, held to data/scale-vectors.json and to the TypeScript
+  reader on a grid; installed by omx-contract-data
+- Schema 3.16.0, unchanged; the -devel floors stay: omx-dsp-devel before
+  0.25.0, omx-clap-core-devel before 0.13.0 and omx-plugins-devel before 0.13.0.
+
+* Thu Nov 12 2026 Pau Aliagas <linuxnow@gmail.com> - 3.17.0-1
+- omx-contract translate --source <file>: an owner's source sentences from a
+  file of key -> { text, args }, for strings that are no contract data (a
+  surface's own); the gate, the provenance, the paid-fallback guard and
+  --check are the same
+- Schema 3.16.0, unchanged; the -devel floors stay: omx-dsp-devel before
+  0.25.0, omx-clap-core-devel before 0.13.0 and omx-plugins-devel before 0.13.0.
+
+* Thu Nov 12 2026 Pau Aliagas <linuxnow@gmail.com> - 3.16.1-1
+- the installed command reads languages.json where omx-contract-data installs
+  it (share/omx-contract), not in its own tree: translate --check no longer
+  fails on an installed host
+- Schema 3.16.0, unchanged; the -devel floors stay: omx-dsp-devel before
+  0.25.0, omx-clap-core-devel before 0.13.0 and omx-plugins-devel before 0.13.0.
+
+* Thu Nov 12 2026 Pau Aliagas <linuxnow@gmail.com> - 3.16.0-1
+- language packs: each language of share/omx-contract/languages.json is its own
+  package, omx-contract-langpack-<lang>, holding its one catalog and
+  supplementing the host's langpacks-<lang>; omx-contract-data keeps the
+  catalogs directory and installs languages.json
+- a catalog entry carries how it was made: a person's, or a model's with its
+  model and the hash of its source sentence; both readers skip a stale one
+- omx-contract translate makes and keeps a language's catalog through an
+  OpenAI-compatible endpoint, behind the placeholder gate; --check is the
+  release gate; it never runs inside a package build
+- Schema 3.16.0, a minor; 3.15.0 is frozen in schema/history. omx-dsp-devel
+  before 0.25.0, omx-clap-core-devel before 0.13.0 and omx-plugins-devel
+  before 0.13.0 stay the floors.
+
+* Thu Nov 12 2026 Pau Aliagas <linuxnow@gmail.com> - 3.15.0-1
+- the library modules are TypeScript (src/lib/*.mts), built into lib/*.mjs with
+  their declarations; the build needs typescript >= 4.8.4 and < 7, and node's
+  and ajv's types come from vendor/ for the build only
+- a code's or a word's text carrying ca is refused (code-text-language,
+  word-text-language): the source sentence is the only language; the
+  catalog-migration warning is gone
+- the catalog reader loads no validator and builds with no implicit any
+- Schema 3.15.0, a patch (the ca description); 3.14.0 is frozen in
+  schema/history. omx-dsp-devel before 0.25.0,
+  omx-clap-core-devel before 0.13.0 and omx-plugins-devel before 0.13.0 stay the
+  floors.
+
+* Thu Nov 12 2026 Pau Aliagas <linuxnow@gmail.com> - 3.14.0-1
+- a codes item's code may be a console code as the console spells it: a refusal
+  code in UPPER_SNAKE or a message code in dotted kebab; schema 3.13.0 is frozen
+  in schema/history
+- every word in data/ carries its English source sentence
+- omx_contract_catalog.py, a small Python catalog reader, is installed beside
+  omx_contract.py; MEASUREMENT_UNMEASURED_REASONS gains needs-content
+- Schema 3.14.0; the -devel floors stay.
+
+* Tue Nov 10 2026 Pau Aliagas <linuxnow@gmail.com> - 3.13.0-1
+- roleMeanings, a new item kind: a package declares the panel roles its panels
+  name and the meaning each plays; a role has one owner, a second is refused as
+  contract.role.duplicate
+- OMX_PLUGIN_FACE_IDS leaves omx-contract for omx-plugins, which installs it
+  from 0.19.3; omx-contract-data conflicts with omx-plugins-contract before it
+- SCAN_FIELD_SCOPES names its writers, omx-clap-core's scan and plugin-hostd's
+  field dump; the package metadata names the Open-Mixer repository
+- Schema 3.13.0; the -devel floors stay.
+
+* Mon Nov 09 2026 Pau Aliagas <linuxnow@gmail.com> - 3.12.0-1
+- a code's and a word's text is the source sentence with its args; the
+  translations move to the owner's catalogs/<lang>.json; text.ca is deprecated
+  with a warning; validate --catalogs checks an owner's catalogs; the C renders
+  carry _TEXT_EN only; a code may be panel.<a>.<b>...
+- Schema 3.12.0; nothing breaks, the floors stay.
+
+* Sun Nov 08 2026 Pau Aliagas <linuxnow@gmail.com> - 3.11.0-1
+- A code carries its sentence: text in en and ca and the args it names,
+  written by the code's owner; the validator refuses a missing language and
+  mismatched placeholders. omx-contract's own codes carry theirs.
+- scalePosition and scaleValue, the position law of each scale word, with
+  golden vectors in share/omx-contract/scale-vectors.json.
+- descriptorMeter gains held, clip and measurement; dBTP and LU join the
+  plugin-only units. Schema 3.11.0; nothing breaks, the floors stay.
+
 * Fri Nov 06 2026 Yann Collette <ycollette.nospam@free.fr> - 3.9.1-1
 - update to 3.9.1-1
 
