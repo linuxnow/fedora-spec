@@ -1,28 +1,31 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 Name: omx-clap-host
-Version:        0.27.0
+Version:        0.32.3
 Release: 1%{?dist}
 License: GPL-3.0-or-later
 Summary: Use CLAP and LV2 plugins on a JACK or PipeWire rig, driven like mod-host
-URL: https://github.com/FreeMixer/omx-clap-core
+URL: https://github.com/Open-Mixer/omx-clap-core
 
-Source0: %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
+Source0: %{url}/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
 
 BuildRequires: gcc
 BuildRequires: make
 BuildRequires: pkgconfig
-# the protocol library at the release whose ports listen on 127.0.0.1 unless told otherwise; a floor only
-BuildRequires: mod-host-protocol-devel >= 0.10.6.f14a230-11.3
-# plugin-hostd's pin.h: the layout fingerprint pin_expect names, one implementation, plugin-hostd's
-BuildRequires: pkgconfig(plugin-hostd) >= 0.5.0
-BuildRequires: clap-devel
-BuildRequires: omx-dsp-devel >= 0.18.0
+# the protocol library at the release whose ports listen on 127.0.0.1 unless told otherwise
+BuildRequires: (plugin-hostd-protocol-devel >= 0.5.7 with plugin-hostd-protocol-devel < 0.6)
+# plugin-db's pin.h: the layout fingerprint pin_expect names, one implementation
+BuildRequires: (plugin-db-devel >= 0.4.1 with plugin-db-devel < 0.5)
+# the CLAP headers: 1.2.10, the channel's one floor for every distribution (the channel serves it where the
+# distribution's own is older)
+BuildRequires: (clap-devel >= 1.2.10 with clap-devel < 2)
+BuildRequires: pkgconfig(libcrypto)
+BuildRequires: (omx-dsp-devel >= 0.32.0 with omx-dsp-devel < 0.33)
 # make install puts data/ into omx-contract's contract directory with omx-contract's install script, and the sources
-# the codes under contract.d/3 (3.0.0, the hosting codes moved here); data/verbs.json is a verbs item (3.3.0)
-BuildRequires: omx-contract-devel >= 3.3.0
+# the codes under contract.d/3 (3.0.0, the hosting codes moved here); data/verbs.json is a verbs item (3.3.0); omx_clap_ext.h, preset_file.c and scan.c include omx_param_units.h and omx_json_write.h (3.9.0)
+BuildRequires: (omx-contract-devel >= 3.16.0 with omx-contract-devel < 4)
 BuildRequires: lv2-devel
 BuildRequires: lilv-devel
-# make test-lv2 runs the MIDI output path under AddressSanitizer
-BuildRequires: libasan
 # make test-fake reads the sources for hand-typed hosting codes with perl (tests/hosting-codes-check.sh) and for
 # hand-typed verbs with python (tests/host-verbs-check.sh)
 BuildRequires: perl-interpreter
@@ -32,7 +35,7 @@ BuildRequires: pipewire-jack-audio-connection-kit-devel
 BuildRequires: pkgconfig(xcb)
 BuildRequires: systemd-rpm-macros
 Requires: omx-clap-core%{?_isa} = %{version}-%{release}
-Requires: mod-host-protocol%{?_isa} >= 0.10.6.f14a230-11.3
+Requires: (plugin-hostd-protocol%{?_isa} >= 0.5.7 with plugin-hostd-protocol%{?_isa} < 0.6)
 # an LV2 plugin is a lilv instance, mapped by the adapter linked into the host, which loads lilv on the first LV2 add
 Recommends: lilv-libs
 
@@ -46,6 +49,7 @@ wrapper process. The LV2 adapter linked into the host maps the host interface,
 presenting the plugin's ports and controls as CLAP ports and parameters. It
 comes with omx-clap-scan, which lists what is in a CLAP bundle and survives a
 plugin that crashes while loading.
+Its documentation is on openmixer.org.
 
 %package tests
 Summary: Fixtures to test a program that drives omx-clap-host
@@ -60,6 +64,7 @@ into up to six effects and records each of them from the same cycles. They are i
 directories CLAP hosts scan, and are of no use to anyone else.
 socket_conformance.py, beside them, checks how any server of the mod-host
 socket protocol splits what it receives into commands.
+Its documentation is on openmixer.org.
 
 %package -n omx-clap-core
 Summary: The engine that runs CLAP plugins for omx-clap-host, as a library
@@ -71,16 +76,17 @@ The library that loads and runs CLAP plugins: it checks a plugin before using
 it, activates and warms it up, keeps its parameters and saved state, and runs
 its audio on the thread of the program that hosts it. It knows nothing about
 JACK or sockets, so a program of your own can host CLAP plugins on it as well.
+Its documentation is on openmixer.org.
 
 %package -n omx-clap-core-devel
 Summary: Build a program that hosts CLAP plugins on omx-clap-core
 License: GPL-3.0-or-later
 Requires: omx-clap-core%{?_isa} = %{version}-%{release}
-Requires: clap-devel
+Requires: (clap-devel >= 1.2.10 with clap-devel < 2)
 # hosted_stage.h includes omx-dsp's headers
-Requires: omx-dsp-devel >= 0.18.0
-# omxcontract/omx_resource_hints.h, which clap_host.h includes
-Requires: omx-contract-devel >= 3.3.0
+Requires: (omx-dsp-devel >= 0.32.0 with omx-dsp-devel < 0.33)
+# omxcontract/omx_resource_hints.h, which clap_host.h includes, and omx_param_units.h, which omx_clap_ext.h includes (3.9.0)
+Requires: (omx-contract-devel >= 3.16.0 with omx-contract-devel < 4)
 Requires: omx-clap-core-contract = %{version}-%{release}
 Requires: pkgconfig
 
@@ -88,13 +94,14 @@ Requires: pkgconfig
 What you need to write a program that hosts CLAP plugins on omx-clap-core: the
 headers, the pkg-config file, and the list of functions the library promises
 to keep, with the baseline each release is checked against.
+Its documentation is on openmixer.org.
 
 %package -n omx-clap-core-contract
 Summary: omx-clap-core's definitions in omx-contract's contract directory
 License: GPL-3.0-or-later
 BuildArch: noarch
 # the contract directory, its schema and its reader's own package
-Requires: omx-contract-data >= 3.3.0
+Requires: (omx-contract-data >= 3.16.0 with omx-contract-data < 4)
 # the files lived in omx-clap-core-devel before this package
 Conflicts: omx-clap-core-devel < %{version}-%{release}
 
@@ -103,12 +110,15 @@ omx-clap-core's definitions as files in omx-contract's contract directory,
 for any program that reads them at run time: the hosting limits and refusal
 codes, and the verbs omx-clap-host and plugin-hostd answer, with their
 formats, replies, refusal codes and what each host owes each verb.
+Its documentation is on openmixer.org.
 
 %package -n omx-clap-lv2-devel
 Summary: The LV2 adapter of omx-clap-host, as a static library to link
 License: GPL-3.0-or-later
 Requires: omx-clap-core-devel%{?_isa} = %{version}-%{release}
-Requires: clap-devel
+Requires: (clap-devel >= 1.2.10 with clap-devel < 2)
+# the parameter contract's fingerprint is libcrypto's SHA-256: a program that links the static adapter links it too
+Requires: pkgconfig(libcrypto)
 Requires: pkgconfig
 
 %description -n omx-clap-lv2-devel
@@ -121,9 +131,10 @@ with its header and pkg-config file, linked at build time, and it loads lilv
 when the first LV2 bundle is opened, so a program that never opens one never
 needs lilv. LV2 at run time is omx-clap-host with lilv-libs, which
 plugin-hostd also runs as the worker of an LV2 plugin.
+Its documentation is on openmixer.org.
 
 %prep
-%autosetup
+%autosetup -n omx-clap-core-%{version}
 
 sed -i 's,LDFLAGS += -s,LDFLAGS +=,g' Makefile
 
@@ -140,29 +151,33 @@ sed -i 's,LDFLAGS += -s,LDFLAGS +=,g' Makefile
 
 %check
 
-make test-fake
-make test-lv2
+make test-package
 
 %files
 %license COPYING
 %doc README.md
 %{_bindir}/omx-clap-host
 %{_bindir}/omx-clap-scan
+%{_datadir}/omx-clap-host/omx-clap-scan.schema.json
 %{_mandir}/man1/omx-clap-host.1*
 %{_mandir}/man1/omx-clap-scan.1*
 %{_udevrulesdir}/60-omx-clap-host.rules
 
 %files tests
 %license COPYING
+%doc README.md
 %{_libexecdir}/omx-clap-host/tests/
 
 %files -n omx-clap-core
 %license COPYING
+%doc README.md
 %{_libdir}/libomx-clap-core.so.1
 %{_libdir}/libomx-clap-core.so.%{version}
 %{_datadir}/omx-clap-core/ts/
 
 %files -n omx-clap-core-devel
+%license COPYING
+%doc README.md
 %{_libdir}/libomx-clap-core.so
 %{_libdir}/pkgconfig/omx-clap-core.pc
 %{_includedir}/omx-clap-host/
@@ -171,15 +186,294 @@ make test-lv2
 
 %files -n omx-clap-core-contract
 %license COPYING
+%doc README.md
 %{_datadir}/omx-contract/contract.d/3/omx-clap-core/
+%dir %{_datadir}/omx-clap-core
+%dir %{_datadir}/omx-clap-core/catalogs
 
 %files -n omx-clap-lv2-devel
 %license COPYING
+%doc README.md
 %{_libdir}/libomx-clap-lv2.a
 %{_libdir}/pkgconfig/omx-clap-lv2.pc
 %{_includedir}/omx-clap-lv2/
 
+# BEGIN langpacks: generated by langpacks.py, do not edit
+%package langpack-ca
+Summary: The ca catalog of omx-clap-host's codes
+BuildArch: noarch
+Requires: omx-clap-core-contract = %{version}-%{release}
+Supplements: (omx-clap-core-contract and langpacks-ca)
+
+%description langpack-ca
+The sentences of omx-clap-host's codes in the language ca, read by every
+surface that shows them on a host in that locale; without it a surface shows
+the English source sentence.
+
+%files langpack-ca
+%{_datadir}/omx-clap-core/catalogs/ca.json
+
+%package langpack-es
+Summary: The es catalog of omx-clap-host's codes
+BuildArch: noarch
+Requires: omx-clap-core-contract = %{version}-%{release}
+Supplements: (omx-clap-core-contract and langpacks-es)
+
+%description langpack-es
+The sentences of omx-clap-host's codes in the language es, read by every
+surface that shows them on a host in that locale; without it a surface shows
+the English source sentence.
+
+%files langpack-es
+%{_datadir}/omx-clap-core/catalogs/es.json
+
+%package langpack-fr
+Summary: The fr catalog of omx-clap-host's codes
+BuildArch: noarch
+Requires: omx-clap-core-contract = %{version}-%{release}
+Supplements: (omx-clap-core-contract and langpacks-fr)
+
+%description langpack-fr
+The sentences of omx-clap-host's codes in the language fr, read by every
+surface that shows them on a host in that locale; without it a surface shows
+the English source sentence.
+
+%files langpack-fr
+%{_datadir}/omx-clap-core/catalogs/fr.json
+
+%package langpack-de
+Summary: The de catalog of omx-clap-host's codes
+BuildArch: noarch
+Requires: omx-clap-core-contract = %{version}-%{release}
+Supplements: (omx-clap-core-contract and langpacks-de)
+
+%description langpack-de
+The sentences of omx-clap-host's codes in the language de, read by every
+surface that shows them on a host in that locale; without it a surface shows
+the English source sentence.
+
+%files langpack-de
+%{_datadir}/omx-clap-core/catalogs/de.json
+
+%package langpack-it
+Summary: The it catalog of omx-clap-host's codes
+BuildArch: noarch
+Requires: omx-clap-core-contract = %{version}-%{release}
+Supplements: (omx-clap-core-contract and langpacks-it)
+
+%description langpack-it
+The sentences of omx-clap-host's codes in the language it, read by every
+surface that shows them on a host in that locale; without it a surface shows
+the English source sentence.
+
+%files langpack-it
+%{_datadir}/omx-clap-core/catalogs/it.json
+
+%package langpack-pt
+Summary: The pt catalog of omx-clap-host's codes
+BuildArch: noarch
+Requires: omx-clap-core-contract = %{version}-%{release}
+Supplements: (omx-clap-core-contract and langpacks-pt)
+
+%description langpack-pt
+The sentences of omx-clap-host's codes in the language pt, read by every
+surface that shows them on a host in that locale; without it a surface shows
+the English source sentence.
+
+%files langpack-pt
+%{_datadir}/omx-clap-core/catalogs/pt.json
+# END langpacks
+
 %changelog
+* Fri Nov 13 2026 Pau Aliagas <linuxnow@gmail.com> - 0.32.3-1
+- The rpm spec's CLAP floor is 1.2.10, the Debian control's: the two packagings
+  state one floor for the same headers (#50).
+- fuzz: the seed corpus follows the test fixtures again, so make
+  fuzz-corpus-check passes (#55).
+- tests: the identity feeder's recorder counts from the cycle the source started
+  in, not one cycle early (#56, #58).
+- A build takes plugin-db >= 0.4.1 and below 0.5 and plugin-hostd-protocol >=
+  0.5.7 and below 0.6, the newest the channel serves.
+
+* Fri Nov 13 2026 Pau Aliagas <linuxnow@gmail.com> - 0.32.2-1
+- node_label <instance> [<label word> ...] (plugin-hostd#35): a client's label
+  joins the hosted node's pretty-name in JACK metadata, <label>: <plugin name>
+  (<instance>), at once and after each activation; no words clears it; a label
+  over 64 bytes or not UTF-8 is refused -545 and the label stays. Built against
+  plugin-hostd-protocol >= 0.5.6, which declares it.
+- A build takes plugin-db >= 0.4.0 and below 0.5: the release the channel
+  serves, which both builds are built and tested against.
+- The Debian libomx-clap-core-dev depends on clap-headers >= 1.2.10 and below
+  2, so pkg-config omx-clap-core resolves on a clean trixie or bookworm system
+  (#52); the devel package here already required clap-devel.
+- No change to the packages: the tree ignores the LV2 build of the hosted cost
+  bench (#51), and the host-verbs check in CI fetches the commit of the staged
+  protocol build it installs (#53).
+
+* Thu Nov 12 2026 Pau Aliagas <linuxnow@gmail.com> - 0.32.1-1
+- Every number the host answers has its code in HOST_REPLY_CODES, with its
+  English sentence and its Catalan: -2 (the instance number already taken),
+  -101, -102, -104, -105, the audio server's -201 to -207 and -404 (#34);
+  tests/host-reply-codes-check.py holds every number the sources answer to a
+  code.
+- preset_save takes mod-host's own form, <instance> <dir> <file name> <label>,
+  the form plugin-hostd-protocol's table declares, and writes <dir>/<file name>
+  (plugin-hostd#38).
+- Language packs: omx-clap-host-langpack-<lang> (rpm) and
+  omx-clap-host-l10n-<lang> (deb), one per language omx-contract lists (ca, es,
+  fr, de, it, pt), each owning /usr/share/omx-clap-core/catalogs/<lang>.json;
+  omx-clap-core-contract keeps the directory, and the Catalan deb takes over its
+  catalog (#30). Catalan is a person's, the other languages are made by
+  omx-contract translate.
+- A package build runs the plain test tier (test-package); the sanitizer tiers
+  run in CI (#32). make test-host-verbs runs as any user.
+- Built against omx-contract >= 3.16.0 and plugin-hostd-protocol >= 0.5.5.
+
+* Thu Nov 12 2026 Pau Aliagas <linuxnow@gmail.com> - 0.32.0-1
+- A bypassed plugin's dry path is delayed by the latency the plugin publishes,
+  so a bypass does not move the lane against the latency the rest of the chain
+  compensates for; the crossfades read the same delayed input, on a lane and in
+  a chain alike, and a sleeping plugin's skipped blocks count as silence.
+- The instance ABI is 21: struct omx_clap_bypass_delay added at the tail of
+  struct omx_clap_instance; no field moves, libomx-clap-core.so.1 stays.
+- A preset load answers once the plugin has applied the preset (it has run once
+  since), or PRESET_NOT_APPLIED (-544) when the host's wait for that,
+  presetAppliedWaitUs, runs out (#24).
+- A preset's identity is the plugin's layout recorded at add, so a plugin that
+  renames its parameters later still loads the presets saved under that layout.
+- Each instance's own client carries the JACK metadata plugin-hostd-protocol
+  declares (node_metadata): the pretty name '<plugin name> (<instance>)' and the
+  instance key a graph client matches it on; its name stays effect_<instance>
+  (plugin-hostd#33).
+- The LV2 adapter answers org.openmixer.properties/1, read only; a bundle
+  directory with a space and a preset's file URI are decoded by
+  plugin-hostd-protocol's phd_pin_path_decode.
+- The LV2 adapter classifies CV, side-chain and atom ports by their shape, gives
+  an instrument the inputs a CLAP instrument has, and serialises activate
+  against the first run.
+- The meter test and the state walks compare unsigned with unsigned, and CI
+  builds the meter test and its sabotage.
+- Built against plugin-hostd-protocol >= 0.5.5 and < 0.6.
+
+* Wed Nov 11 2026 Pau Aliagas <linuxnow@gmail.com> - 0.31.2-1
+- omx-clap-scan states what a plugin exports through clap.meters/1 and
+  org.openmixer.param-contract/1: each meter, the contract's version and
+  fingerprint (or the rule it is not trusted by) and each parameter's contract
+  entry, in the text, --json and --fields
+- tests/published-comp-scan.py holds omx-plugins' published omx-comp to its
+  meters and contract by value (omx-plugins 0.19.3)
+- the state root is made at 0700 (a looser one is brought to it), a dead
+  instance's lv2-<pid>-<n> directories and .saved copies are pruned at the next
+  start, and the process's cwd moves into the root
+- MAX_PLUGIN_INSTANCES and MAX_TOOL_INSTANCES are read from the rendered
+  contract header, not restated
+- omx-clap-scan frees every path its walk and its argument list built before
+  it exits
+- tests: the LV2 adapter's restart bookkeeping against a cycle thread under
+  ThreadSanitizer
+- built against plugin-hostd-protocol >= 0.5.2 and < 0.6, plugin-db >= 0.3.1
+  and < 0.4, omx-dsp >= 0.32.0 and < 0.33, omx-contract >= 3.12.0 and < 4
+
+* Mon Nov 09 2026 Pau Aliagas <linuxnow@gmail.com> - 0.31.1-1
+- the instance data races: active and latency_published are atomic (#531)
+- every code's Catalan moves to catalogs/ca.json, the source sentence stays in
+  data (#532)
+- remote_pages, audio_ports, hide_external_ui, note_drops and note_out_drops
+  refuse an instance word that is no number (#533)
+- the ThreadSanitizer test program is a build product, no longer tracked (#534)
+- built against plugin-hostd-protocol >= 0.5.2 and < 0.6, plugin-db >= 0.3.1
+  and < 0.4, omx-dsp >= 0.32.0 and < 0.33, omx-contract >= 3.12.0 and < 4
+
+* Sun Nov 08 2026 Pau Aliagas <linuxnow@gmail.com> - 0.31.0-1
+- Held meters: a plugin that holds its block value until the host reads it is
+  read at omx-dsp's host read rate, with a level meter's clip word;
+  monitor_output_off ends a monitor, and a monitor ends with its connection
+- curve_bind and curve_points answered through plugin-hostd-protocol's hook,
+  at the rate the instance runs at
+- every code omx-clap-core owns carries its sentence in English and Catalan
+- built against omx-dsp >= 0.32.0 and < 0.33, plugin-hostd-protocol >= 0.5.0
+  and < 0.6, plugin-db >= 0.3.0 and < 0.4, omx-contract >= 3.11.0
+
+* Sat Nov 07 2026 Pau Aliagas <linuxnow@gmail.com> - 0.30.6-1
+- The LV2 adapter no longer drops the worker's queue at deactivate and reset: after
+  the worker thread is joined, every queued request goes through work(), every
+  response through work_response and end_run is called once, on the control thread,
+  before the plugin's deactivate (worker.h: what returned SUCCESS is delivered)
+* Sat Nov 07 2026 Pau Aliagas <linuxnow@gmail.com> - 0.30.5-1
+- data/verbs.json declares hide_external_ui as optional of plugin-hostd (and
+  mod-host as not offering it): the daemon relays show_external_ui and
+  hide_external_ui to the worker, and its verb check found the second declared
+  for omx-clap-host alone; the host itself is unchanged
+* Sat Nov 07 2026 Pau Aliagas <linuxnow@gmail.com> - 0.30.4-1
+- patch_set and patch_get reach an LV2 plugin's patch:writable properties: a
+  number as the parameter above the port indices, a path or a string through
+  the plugin's patch port (omx_clap_lv2_patch_text_*); patch_get answers the
+  value the plugin last reported. A path with spaces arrives double-quoted.
+  They answered -902, so samplv1's sample file could not be set over the
+  socket, by this host or through plugin-hostd
+- The LV2 adapter gives the parameter of a numeric patch property by its URI
+  (omx_clap_lv2_patch_param_id)
+* Fri Nov 06 2026 Pau Aliagas <linuxnow@gmail.com> - 0.30.2-1
+- With no display (neither DISPLAY nor WAYLAND_DISPLAY), Qt is given the
+  offscreen platform before a plugin loads, unless the user set
+  QT_QPA_PLATFORM: synthv1 and other Qt-linked LV2 plugins aborted with
+  SIGABRT as they were instantiated
+- add reads a bare clap: uri whose path holds a space with the protocol's
+  phd_add_uri(), not a copy of its own
+- plugin-hostd-protocol floor 0.4.1, ceiling below 0.5
+* Fri Nov 06 2026 Pau Aliagas <linuxnow@gmail.com> - 0.30.1-1
+- omx-dsp is taken at 0.31: >= 0.31.0 and < 0.32, so the channel's omx-dsp 0.31.0
+  resolves beside this release; nothing else changes
+
+* Fri Nov 06 2026 Pau Aliagas <linuxnow@gmail.com> - 0.30.0-1
+- omx-clap-scan --json has a schema (schema/omx-clap-scan.schema.json, installed with
+  the host) and a test that the JSON holds the data the text lists; docs/scan.md
+  describes the output
+- debian: omx-clap-core-contract depends on omx-contract-data with a floor and a ceiling,
+  as the rpm does
+- Floors and ceilings: plugin-hostd-protocol >= 0.4.0 and < 0.5, plugin-db >= 0.2.0 and < 0.3
+* Wed Nov 04 2026 Pau Aliagas <linuxnow@gmail.com> - 0.29.0-1
+- omx-clap-host speaks the protocol through libplugin-hostd-protocol; plugin-hostd's
+  verbs and the mod-host verbs it refuses are that library's declaration and list
+- The parameter contract's fingerprint is libcrypto's SHA-256: the packages build
+  against OpenSSL
+- omx_clap_host_open_timed() takes a NULL id again, the factory's first
+  descriptor (#485)
+- The hosted stage's numbers are spelled once, OMX_HOSTED_STAGE_*
+- omx-clap-host answers hello (plugin-hostd-protocol 0.3.0): a session can be granted
+  request tags, error words and event sequence numbers
+- add: a clap: uri whose path holds a space is one uri; it answered -101
+- preset_list: the scanner may take nine tenths of the rpc timeout, 4.5 s; Surge XT 1.4 needs up to 4.1 s and was refused at 3 s
+- The thread pool's helpers run at the scheduling of the audio thread, not at the priority the JACK client answered at add: on a busy machine
+  the helpers did next to nothing and the audio thread rendered the whole block
+- The unit code table and the JSON string writer are omx-contract 3.9.0's, and the pin
+  is plugin-db's: nothing is built from plugin-hostd any more
+- lv2: the adapter's control writes and MIDI-out sink are direct calls on the audio path
+- Floors and ceilings: omx-contract >= 3.9.0 and < 4, omx-dsp >= 0.30.0 and < 0.31,
+  plugin-hostd-protocol >= 0.4.0 and < 0.5, plugin-db >= 0.2.0 and < 0.3
+- Tests: the socket conformance check waits for the first answer and its dropping
+  stand-in is deterministic (#483, #488); the xruns sabotage no longer reads the
+  wall clock (#489); the LV2 parity harness against mod-host stays as a test, without
+  its list of known faults; no copy of omx-contract's units table or JSON writer or of
+  the protocol's tables is allowed in the tree
+- The shared FreeMixer/.github checks replace the local copies (#477)
+- The packages install their licence and a short README and no other markdown
+
+* Wed Nov 04 2026 Pau Aliagas <linuxnow@gmail.com> - 0.28.0-1
+- preset_show answers what a load would apply, on one line of JSON: a listed preset's
+  name, key and location, or a preset file's document; a key the plugin does not list
+  answers -523 and a file that is no preset file -524 (#480, plugin-hostd#269).
+- A CLAP plugin's presets are listed by omx-clap-scan --json in a process of its own, so
+  a plugin whose discovery disturbs a live instance no longer takes it down: Surge XT 1.4
+  died on preset_list (#480).
+- An LV2 plugin lists and loads the presets of every bundle on the LV2 path that names it
+  and holds no binary (the user's, the ones Zynthian ships); a preset with a file: URI
+  loads by either path, and integer, long, double and bool values apply (#480).
+- preset_list and preset_get are found again in a build against plugin-hostd-protocol
+  0.2.0, and a build that finds no verbs header fails instead of dropping them (#480).
+- Tests: the chain end-to-end run ends at once when the host can answer nothing more, and
+  the sabotage arms run side by side (#476).
+
 * Tue Nov 03 2026 Pau Aliagas <linuxnow@gmail.com> - 0.27.0-1
 - A chain runs in place: each member's plugin reads the block the member before it wrote,
   with one clamp at the chain's output, a quiet block hands the plugin one shared empty
