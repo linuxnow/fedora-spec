@@ -4,8 +4,8 @@ Dependencies traced from each spec's `BuildRequires`/subpackage `%files`.
 
 ## 0. External prerequisites (outside this directory)
 
-- `clap/clap.spec` -> provides `clap-devel`, needed by `omx-clap-host.spec` and `plugin-qualify.spec`
-- `moddevices/mod-host.spec` -> provides `mod-host-protocol-devel`, needed by `omx-clap-host.spec`
+- `clap/clap.spec` -> provides `clap-devel` (>= 1.2.10; Fedora carries 1.2.7),
+  needed by `omx-clap-host.spec`
 
 ## 1. No local dependencies
 
@@ -19,55 +19,48 @@ Dependencies traced from each spec's `BuildRequires`/subpackage `%files`.
 - `libsurface.spec` (needs libdiginet + libmackie)
 - `reac-pw.spec` (needs libreac)
 - `omx-dsp.spec` (needs omx-contract)
-- `plugin-hostd-protocol.spec` (needs omx-contract)
+- `plugin-hostd-protocol.spec` (needs omx-contract, omx-dsp)
 
-## 3. plugin-hostd.spec (first pass)
+## 3. plugin-db.spec
 
-Build with `rpmbuild --without check -ba plugin-hostd.spec`.
-
-`plugin-hostd.spec` and `omx-clap-host.spec` are mutually dependent by
-default: omx-clap-host needs `pkgconfig(plugin-hostd)`, while
-plugin-hostd's `%check` (on by default via `%bcond_without check`) needs
-`omx-clap-host-tests`/`omx-clap-core-contract`. The spec itself documents
-the fix: build plugin-hostd first with `--without check` to bootstrap it
-without needing omx-clap-core/omx-clap-host at all.
+Needs plugin-hostd-protocol and omx-contract.
 
 ## 4. omx-clap-host.spec
 
-Repo name is `omx-clap-core` (package name `omx-clap-host`), see tier 0's
-`clap-devel` and `mod-host-protocol-devel`, plus the tier-3 bootstrap
-`plugin-hostd`, `omx-dsp`, and `omx-contract`.
+Repo name is `omx-clap-core` (package name `omx-clap-host`). Needs tier 0's
+`clap-devel`, plugin-db, plugin-hostd-protocol, omx-dsp and omx-contract. It
+no longer needs plugin-hostd, so the two no longer depend on each other.
 
-## 5. plugin-hostd.spec (optional second pass)
+## 5. plugin-hostd.spec
 
-Now that `omx-clap-host-tests`/`omx-clap-core-contract` exist, plugin-hostd
-can optionally be rebuilt normally (`--with check`, the default) to run its
-full test suite. Not required by any downstream consumer - QA only.
+Needs plugin-db, plugin-hostd-protocol and omx-contract; its `%check` (on by
+default) also needs omx-clap-host-tests and omx-clap-core-contract from tier 4,
+so it builds in one pass, tests included.
 
 ## 6. Depend on plugin-hostd + omx-contract
 
-- `omx-panel.spec` (needs omx-contract-data, plugin-hostd-contract)
-- `plugin-qualify.spec` (needs plugin-hostd, omx-contract, omx-clap-lv2
-  from omx-clap-host, omxdsp from omx-dsp)
+- `omx-panel.spec` (needs omx-contract-data, plugin-hostd-contract, omx-dsp)
+- `plugin-qualify.spec` (needs plugin-db, plugin-hostd-protocol, omx-contract,
+  omx-clap-lv2 from omx-clap-host, omxdsp from omx-dsp)
 
 ## 7. omx-plugins.spec
 
 Needs omx-dsp, omx-contract, omx-clap-host, plugin-hostd, omx-panel, and
 plugin-qualify - the most downstream package.
 
-## 8. omx-qualification-records.spec
+## 8. plugin-qualification-records.spec
 
-No local BuildRequires (noarch, data-only, python3 only at build time), but
-its subpackage `Requires: plugin-qualify >= 0.17.0` at install time, so it
-only makes sense to build/install after plugin-qualify exists.
-
-NOTE: its `URL`/`Source0` point to `FreeMixer/omx-qualification-records`,
-which has been renamed to `FreeMixer/plugin-db-qualification` (GitHub still
-redirects the old name for now, but the spec should be updated to the new
-name/URL).
+The package formerly named `omx-qualification-records`, from
+`Open-Mixer/plugin-db-qualification`; it obsoletes and provides the old
+names. No local BuildRequires (noarch, data-only), but install it after
+plugin-qualify.
 
 ## Notes on GitHub orgs
 
-- All spec upstream repos exist in their respective orgs (`FreeMixer` for
-  most, `FreeREAC` for `libreac.spec`/`reac-pw.spec`) - nothing is actually
-  missing, aside from the `omx-qualification-records` rename noted above.
+- The spec upstream repos are in `Open-Mixer` (the project is OpenMixer; the
+  old `FreeMixer` org name still redirects) and `FreeREAC` for
+  `libreac.spec`/`reac-pw.spec`.
+- Every `Source0` is the tag's archive (`%{url}/archive/refs/tags/v%{version}.tar.gz`);
+  `%autosetup -n` names the directory that archive unpacks to
+  (`<repo>-<version>`), which differs from the package name for
+  `omx-clap-host` and `plugin-qualification-records`.
