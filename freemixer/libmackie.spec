@@ -7,12 +7,12 @@ Version:        0.1.2
 # it. It copies MACKIE_ABI of include/mackie/mackie.h, and tests/conformance-packaging.sh (in
 # make test) refuses a copy that disagrees.
 %global abi 0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Encode and decode the Mackie Control protocol of MIDI control surfaces
 
 License:        GPL-3.0-or-later
-URL:            https://github.com/FreeMixer/libmackie
-Source0:        https://github.com/FreeMixer/libmackie/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
+URL:            https://github.com/Open-Mixer/libmackie
+Source0:        %{url}/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
 
 BuildRequires:  gcc
 BuildRequires:  make
@@ -38,7 +38,7 @@ Headers and the pkg-config file (libmackie) for building programs that drive a M
 Control surface.
 
 %prep
-%autosetup -n %{name}-%{version}
+%autosetup -n libmackie-%{version}
 
 %build
 %make_build CFLAGS="%{optflags}" LDFLAGS="%{build_ldflags}" shared
@@ -57,13 +57,18 @@ make CFLAGS="%{optflags}" test
 %{_libdir}/libmackie.so.%{abi}
 
 %files devel
-%doc BUILDING.md
+%license LICENSE
+%doc README.md
 %dir %{_includedir}/mackie
 %{_includedir}/mackie/*.h
 %{_libdir}/libmackie.so
 %{_libdir}/pkgconfig/libmackie.pc
 
 %changelog
+* Sat Nov 14 2026 Pau Aliagas <linuxnow@gmail.com> - 0.1.2-2
+- Source0 from the Open-Mixer tag; the dependency ranges (floor and ceiling),
+  %license and %doc as the upstream spec carries them
+
 * Thu Nov 05 2026 Yann Collette <ycollette.nospam@free.fr> - 0.1.2-1
 - update to 0.1.2-1
 
