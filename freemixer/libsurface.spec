@@ -18,12 +18,12 @@ Version:        0.2.3
 %global dabi 0
 # The Mackie module's: SURFACE_MACKIE_ABI of include/surface/surface_mackie.h, the same way.
 %global mabi 0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Motor faders, touch and banks for any motorised control surface
 
 License:        GPL-3.0-or-later
-URL:            https://github.com/FreeMixer/libsurface
-Source0:        https://github.com/FreeMixer/libsurface/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
+URL:            https://github.com/Open-Mixer/libsurface
+Source0:        %{url}/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
 
 BuildRequires:  gcc
 BuildRequires:  make
@@ -31,10 +31,13 @@ BuildRequires:  git-core
 BuildRequires:  pkgconf-pkg-config
 %if %{with diginet}
 # the desk mux (diginet/transport/diginet_mux.h) is in libdiginet from 0.1.4
-BuildRequires:  pkgconfig(libdiginet-transport) >= 0.1.4
+BuildRequires:  (pkgconfig(libdiginet-transport) >= 0.1.4 with pkgconfig(libdiginet-transport) < 0.2)
+# the module's tests run on libdiginet's desk emulator and child harness (emu_child.h), installed
+# as test support from 0.1.8
+BuildRequires:  (pkgconfig(libdiginet-emu) >= 0.1.8 with pkgconfig(libdiginet-emu) < 0.2)
 %endif
 %if %{with mackie}
-BuildRequires:  pkgconfig(libmackie) >= 0.1.0
+BuildRequires:  (pkgconfig(libmackie) >= 0.1.0 with pkgconfig(libmackie) < 0.2)
 %endif
 
 %description
@@ -57,7 +60,7 @@ on libsurface.
 Summary:        A Digidesign Control|24 under libsurface, over DigiNet
 Requires:       %{name}%{?_isa} = %{version}-%{release}
 # the soname alone does not say it: the desk mux is in libdiginet from 0.1.4
-Requires:       libdiginet%{?_isa} >= 0.1.4
+Requires:       (libdiginet%{?_isa} >= 0.1.4 with libdiginet%{?_isa} < 0.2)
 
 %description -n libsurface-diginet
 libsurface-diginet is libsurface's DigiNet module: a Digidesign Control|24 driven by libsurface's
@@ -79,7 +82,7 @@ Control|24 through libsurface.
 Summary:        Drive a Control|24 through libsurface, with no privilege of its own
 Requires:       libsurface-diginet%{?_isa} = %{version}-%{release}
 # the packet socket comes from diginet-packet-helper
-Requires:       diginet-tools
+Requires:       (diginet-tools >= 0.1.4 with diginet-tools < 0.2)
 
 %description -n surface-c24
 surface-c24 takes its packet socket from diginet-packet-helper, attaches the first Control|24
@@ -88,7 +91,7 @@ every event, and takes writes (scribbles, LEDs, fader targets, rings) from a FIF
 %endif
 
 %prep
-%autosetup -n %{name}-%{version}
+%autosetup -n libsurface-%{version}
 
 %if %{with mackie}
 %package -n libsurface-mackie
@@ -104,7 +107,7 @@ write callback and received ones come in by call. It owns no port, thread or clo
 Summary:        Development files for libsurface-mackie
 Requires:       libsurface-mackie%{?_isa} = %{version}-%{release}
 Requires:       %{name}-devel%{?_isa} = %{version}-%{release}
-Requires:       pkgconfig(libmackie) >= 0.1.0
+Requires:       (pkgconfig(libmackie) >= 0.1.0 with pkgconfig(libmackie) < 0.2)
 
 %description -n libsurface-mackie-devel
 The header and the pkg-config file (libsurface-mackie) for building a host that drives an MCU
@@ -132,7 +135,8 @@ make CFLAGS="%{optflags}" %{mkflags} test
 %{_libdir}/libsurface.so.%{abi}
 
 %files devel
-%doc BUILDING.md
+%license LICENSE
+%doc README.md
 %dir %{_includedir}/surface
 %{_includedir}/surface/surface.h
 %{_libdir}/libsurface.so
@@ -141,10 +145,13 @@ make CFLAGS="%{optflags}" %{mkflags} test
 %if %{with diginet}
 %files -n libsurface-diginet
 %license LICENSE
+%doc README.md
 %{_libdir}/libsurface-diginet.so.%{version}
 %{_libdir}/libsurface-diginet.so.%{dabi}
 
 %files -n libsurface-diginet-devel
+%license LICENSE
+%doc README.md
 %{_includedir}/surface/surface_diginet.h
 %{_includedir}/surface/surface_diginet_keys.h
 %{_libdir}/libsurface-diginet.so
@@ -152,6 +159,7 @@ make CFLAGS="%{optflags}" %{mkflags} test
 
 %files -n surface-c24
 %license LICENSE
+%doc README.md
 %{_bindir}/surface-c24
 %{_mandir}/man1/surface-c24.1*
 %endif
@@ -159,16 +167,23 @@ make CFLAGS="%{optflags}" %{mkflags} test
 %if %{with mackie}
 %files -n libsurface-mackie
 %license LICENSE
+%doc README.md
 %{_libdir}/libsurface-mackie.so.%{version}
 %{_libdir}/libsurface-mackie.so.%{mabi}
 
 %files -n libsurface-mackie-devel
+%license LICENSE
+%doc README.md
 %{_includedir}/surface/surface_mackie.h
 %{_libdir}/libsurface-mackie.so
 %{_libdir}/pkgconfig/libsurface-mackie.pc
 %endif
 
 %changelog
+* Sat Nov 14 2026 Pau Aliagas <linuxnow@gmail.com> - 0.2.3-2
+- Source0 from the Open-Mixer tag; the dependency ranges (floor and ceiling),
+  %license and %doc as the upstream spec carries them
+
 * Thu Nov 05 2026 Yann Collette <ycollette.nospam@free.fr> - 0.2.3-1
 - update to 0.2.3-1
 
