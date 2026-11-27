@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 Name: omx-dsp
-Version: 0.28.0
+Version: 0.34.3
 Release: 1%{?dist}
 License: GPL-3.0-or-later
 Summary: The audio toolbox of the OpenMixer console, as a real-time-safe C library
-URL: https://github.com/FreeMixer/omx-dsp
+URL: https://github.com/Open-Mixer/omx-dsp
 
 Source0: %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
 
@@ -14,8 +14,23 @@ BuildRequires: make
 BuildRequires: binutils
 BuildRequires: gawk
 BuildRequires: diffutils
+# the WebAssembly module of the omx-dsp-wasm package (tools/wasm-build.sh): the distribution's own toolchain
+BuildRequires: clang
+BuildRequires: lld
+BuildRequires: wasi-libc-devel
+BuildRequires: wasi-libc-static
 BuildRequires: pkgconfig
-BuildRequires: omx-contract-devel >= 3.1.0
+BuildRequires: omx-contract-devel
+# The JACK headers by pkgconfig(jack), so a host with PipeWire's JACK (the build image preinstalls its devel package)
+# builds this; and jack2's RUNTIME by name, jackd and its libjack, which check-package's omx-rt-gate host-buffer arm
+# starts and loads, failing by name on PipeWire's. It installs beside PipeWire's JACK libraries. A build requirement
+# only: no package of this spec requires jack2 (omx-rta-read needs libjack.so.0, which either provides).
+BuildRequires: pkgconfig(jack)
+BuildRequires: jack-audio-connection-kit
+# the npm package's module tree (make npm-stage): npm ci fetches the package's pinned TypeScript in ts/, and npm pack's prepack compiles ts/ with it.
+# Node 26, the floor ts/package.json's engines names: nodejs26-npm-bin brings npm and nodejs26-bin, whose /usr/bin/node is 26.
+BuildRequires: nodejs26
+BuildRequires: nodejs26-npm-bin
 
 # Headers and a static archive only: nothing of this package is loaded at run time.
 %global debug_package %{nil}
@@ -30,25 +45,71 @@ system while audio is running. The console and the omx plugins are built from
 this same code, so an effect sounds the same on the desk and in your DAW, sample
 for sample. Link it into your own plugin, effect or audio tool and start from
 parts that are already tested against exact results at every sample rate.
+Its documentation is on openmixer.org.
 
 %package devel
 Summary: Headers and static library to build on the OpenMixer audio toolbox
 Provides: %{name}-static = %{version}-%{release}
-Requires: omx-contract-devel >= 3.1.0
+Requires: omx-contract-devel
 Requires: %{name}-contract = %{version}-%{release}
+
+%package -n omx-rt-gate
+Summary: The static real-time gate for plugin and engine C built on libomxdsp
+Requires: %{name}-devel%{?_isa} = %{version}-%{release}
+Requires: gcc
+
+%description -n omx-rt-gate
+omx-rt-gate proves that the real-time code of a plugin or an audio engine
+never allocates, locks, sleeps, does I/O or logs. It compiles each real-time
+source with the project's own flags, reads the compiler's call graph, finds the
+functions a host calls from its audio thread in the plugin's LV2, CLAP,
+PipeWire or JACK tables, and follows every call from there, through libomxdsp's
+own code too. Each finding names the call, its place and the path from the
+entry point. The tables it judges against ship with it: one forbidden list, one
+class table and the thread roles of each ABI, with libomxdsp's thread tags and
+call graphs.
+Its documentation is on openmixer.org.
+
+%package -n omx-rta-read
+Summary: The spectrum of a JACK signal, read and never fed
+
+%description -n omx-rta-read
+omx-rta-read reads the spectrum of a processor's signal in a JACK graph, what
+it is given and what it gives, and writes it as log-spaced bands, one JSON line
+ten times a second, for a panel to draw. It is a JACK client with input ports
+only, connected only from the ports it watches, so it never feeds the mix. It
+runs only while something reads it. The window, the bands and their gates are
+the OpenMixer console's, from libomxdsp.
+Its documentation is on openmixer.org.
 
 %package contract
 Summary: omx-dsp's kernel and instance declarations, for programs that read them at run time
 BuildArch: noarch
-# the declarations live in omx-contract's contract directory and are read against its schema; a floor only
-Requires: omx-contract-data >= 3.1.0
+# the declarations live in omx-contract's contract directory and are read against its schema (no version)
+Requires: omx-contract-data
+
+%package -n omx-dsp-wasm
+Summary: omx-dsp's curve function as a WebAssembly module, with its JavaScript loader
+BuildArch: noarch
+
+%description -n omx-dsp-wasm
+The curve function of omx-dsp (the points of an EQ or transfer curve from a
+panel description's terms) compiled to one WebAssembly module,
+/usr/share/omx-dsp/wasm/omx-dsp.wasm, and the loader that loads it, beside it
+under /usr/share/omx-dsp/: dist/index.js, the files the npm package
+@openmixer/omx-dsp publishes (package.json, dist/, src/, oracle/, wasm/), the
+same files. A Node program imports /usr/share/omx-dsp/dist/index.js and calls
+loadCurve on the module; a browser bundles the same files. The arithmetic is the
+console's and the plugins', not a second implementation of it.
+Its documentation is on openmixer.org.
 
 %description contract
 omx-dsp's package of omx-contract's contract directory: the declarations of
 its kernels and instance faces (their controls, units and readouts) under
-/usr/share/omx-contract/contract.d/3/omx-dsp. A program that reads them while
+/usr/share/omx-contract/contract.d/omx-dsp. A program that reads them while
 it runs (a panel, the omx-contract command) needs this package, not the
 development one.
+Its documentation is on openmixer.org.
 
 %description devel
 Everything you need to build against libomxdsp: the headers under
@@ -57,23 +118,27 @@ pkg-config file: libomxdsp.a (omxdsp), libomxdsp-contracts.a
 (omxdsp-contracts, contracts compiled in) and libomxdsp-tsan.a (omxdsp-tsan,
 contracts and ThreadSanitizer). Programs link the library statically; no shared
 library exists.
+Its documentation is on openmixer.org.
 
 %prep
 %autosetup
 
 %build
 %set_build_flags
-%make_build lib
+%make_build lib rt-gate-ship rta-read wasm
 
 %install
-%make_install PREFIX=%{_prefix} LIBDIR=%{_libdir} INCLUDEDIR=%{_includedir}
+# The npm tree is built under the Node ts/package.json's engines names: the log shows the node, and
+# engine-strict turns npm ci's EBADENGINE warning into the build's failure on an older one.
+node --version
+npm_config_engine_strict=true %make_install PREFIX=%{_prefix} LIBDIR=%{_libdir} INCLUDEDIR=%{_includedir} install-wasm
 
 %check
-%make_build test
+%make_build check-package
 
 %files devel
 %license LICENSE
-%doc README.md BUILDING.md
+%doc README.md
 %{_includedir}/omxdsp/
 %{_libdir}/libomxdsp.a
 %{_libdir}/libomxdsp-contracts.a
@@ -84,12 +149,309 @@ library exists.
 %{_bindir}/omx-dsp-copy-check
 %{_mandir}/man1/omx-dsp-copy-check.1*
 %{_datadir}/omxdsp/
+%exclude %{_bindir}/omx-rt-gate
+%exclude %{_mandir}/man1/omx-rt-gate.1*
+%exclude %{_datadir}/omxdsp/rt-gate/
+%exclude %{_bindir}/omx-rta-read
+%exclude %{_mandir}/man1/omx-rta-read.1*
+
+%files -n omx-rt-gate
+%license LICENSE
+%{_bindir}/omx-rt-gate
+%{_mandir}/man1/omx-rt-gate.1*
+%{_datadir}/omxdsp/rt-gate/
+
+%files -n omx-rta-read
+%license LICENSE
+%{_bindir}/omx-rta-read
+%{_mandir}/man1/omx-rta-read.1*
+
+%files -n omx-dsp-wasm
+%license LICENSE
+%{_datadir}/omx-dsp/package.json
+%{_datadir}/omx-dsp/dist/
+%{_datadir}/omx-dsp/src/
+%{_datadir}/omx-dsp/oracle/
+%{_datadir}/omx-dsp/wasm/
 
 %files contract
 %license LICENSE
-%{_datadir}/omx-contract/contract.d/3/omx-dsp/
+%doc README.md
+%{_datadir}/omx-contract/contract.d/omx-dsp/
+%{_datadir}/omx-dsp/catalogs/
 
 %changelog
+* Thu Nov 26 2026 Pau Aliagas <linuxnow@gmail.com> - 0.34.3-1
+- The RPMs are built for Fedora aarch64 as well as x86_64: the release
+  matrix is Open-Mixer/.github's shared releases and architectures, with no
+  list of this repository's own.
+- Published by the devel release of the full matrix, with every change
+  merged to devel since 0.34.2.
+
+* Wed Nov 25 2026 Pau Aliagas <linuxnow@gmail.com> - 0.34.2-1
+- The contract directory has no schema-major level (#178): omx-dsp-contract
+  installs <contractdir>/omx-dsp/, no longer <contractdir>/3/omx-dsp/, by
+  the installer of omx-contract 0.23.0, and nothing reads a schema major.
+- The CI cells follow the check matrix (Fedora 45), with no change to what
+  the packages hold.
+
+* Tue Nov 24 2026 Pau Aliagas <linuxnow@gmail.com> - 0.34.1-1
+- ROTARY_ACCEL_RANGE travels in coef, the standard unit omx-contract names for
+  a plain multiplier, no longer "x" (#134).
+- No hand-kept version floor (the devel wave 2026-11-24): packaging/deps.txt
+  is gone, the spec, debian/control and omxdsp.pc name omx-contract with no
+  version, and the requires of the 59 data files (each only
+  omx-contract-schema) are removed; the build installs the published
+  omx-contract it is paired with.
+- The curve and meter unit words are the PARAM_UNITS ids (#122): the wire
+  words of CURVE_UNITS and OMX_CURVE_UNIT_WORDS are now "Hz", "kHz", "dB",
+  "dBFS", "dBu", "LUFS", "percent" (were "hz", "khz", "db", "dbfs", "dbu",
+  "lufs", "pc"), and OMX_CURVE_UNITS_PC is OMX_CURVE_UNITS_PERCENT. A
+  consumer that spells the old words or the old enumerator must follow.
+- Every unit data/ states is a PARAM_UNITS standard id (dBPerOct, dBPerS,
+  coef), held by make units-check.
+
+* Sat Nov 21 2026 Pau Aliagas <linuxnow@gmail.com> - 0.34.0-1
+- Sorting pass: RT_HARD_TARGET, ORACLE_FLOOR_RATES and ORACLE_FULL_RATES (V25),
+  CURVE_AXES and CURVE_KINDS with their translations (V26 and its
+  catalogs, installed in /usr/share/omx-dsp/catalogs) and READOUT_RATE_HZ
+  (V22) are this library's data, rendered into omxdsp_definitions.h and
+  omx_dsp_vocabulary.h; the install no longer excludes codes.json (V20
+  follow-up). The floors on omx-contract rise to 3.21.0.
+- CURVE_UNITS names the standard unit each curve word stands for (`standard`,
+  a PARAM_UNITS const), rendered as OMX_CURVE_UNITS_STANDARD.
+- The rotary reports the sweep's shortest read as its latency at full mix,
+  and 0 below it (#117).
+- OMX_ROTARY_INSTANCE_LATENCY_FRAMES is removed: the latency is the face's
+  latency function, the sweep's shortest read at full mix and 0 below it.
+- The rotary publishes its sweep (omx_rotary_sweep, omx_rotary_instance_sweep)
+  and ROTARY_LONGEST_MS, its far end.
+* Thu Nov 19 2026 Pau Aliagas <linuxnow@gmail.com> - 0.33.1-1
+- ts: the TypeScript twins no Open-Mixer repository consumes are deleted
+  (hrp-place and fbs-place, the gaincomp, gate, meter and eq helpers named in
+  #105) with their agreement arms; the C kernels are the one source, each held
+  by its vectors and oracle. The HRP placement's vectors are installed as
+  omxdsp/hrp-place-vectors (omxdsp.pc hrpplacevectors) (#105).
+- CI: the below-floor job installs the newest published omx-contract below the
+  floor (#103).
+- comp key: the key never reaching the audio and the N-thread identity are
+  oracles (test/fx/comp_key_isolation), with a perturbation that turns them red
+  (#109).
+- omx-rt-gate: syscall stays forbidden, but a FUTEX_WAKE spelled at the call is
+  a wake; the thread-identity class (pthread_self, pthread_equal,
+  pthread_gettid_np) and the cpu-identity class (sched_getcpu), each closed to
+  its symbols; strnlen joins bulk-memory; omx-clap-core.abi, the embedder's
+  audio-thread callbacks (#111).
+- CI and release: Fedora 45 only (fc45, RPM on x86_64); the arm gate covers the
+  DEBs; tools/test/workflow-fedora-check.sh refuses Fedora 44 in the workflows
+  (#112).
+- install: the devel package ships the test support and the TSan gate a
+  consumer's native tests read; tools/support-install-check.sh holds the file
+  list (#107).
+- comp feedback: the bus preset's O7, O8 and O9 oracles, with five sabotages;
+  the peak scans written as comparisons (#108).
+
+* Wed Nov 18 2026 Pau Aliagas <linuxnow@gmail.com> - 0.33.0-1
+- wasm: make wasm builds omx_curve_points_json to build/wasm/omx-dsp.wasm
+  with the distribution's clang, lld and wasi-libc (tools/wasm-build.sh, one
+  recipe for every module), the curve function as C compiled to WebAssembly
+  (#91). Built by the recipe, never committed.
+- ts: @openmixer/omx-dsp loads that module as WebAssembly, and the TypeScript
+  curve twin is deleted. vectors/curve-points.json runs through the
+  WebAssembly door, with the native-against-wasm report (#92, #93).
+- The noarch package omx-dsp-wasm installs the npm tree under /usr/share/omx-dsp/:
+  the loader at dist/index.js, the module at wasm/omx-dsp.wasm, with
+  package.json, src/ and oracle/; the loader is built by the package's own
+  pinned TypeScript (#101).
+- Packaging: dependency floors only. omx-contract keeps its floor (3.18.0);
+  BUILDING.md names no ceiling, and the contract-include self-test refuses a
+  ceiling planted in packaging/deps.txt (#100).
+
+* Tue Nov 17 2026 Pau Aliagas <linuxnow@gmail.com> - 0.32.4-1
+- curve: the drive family, a drive's transfer curve sample in to sample
+  out through the drive kernel's own control mapping and biased shaper;
+  roles drive, tone, model, mix and output, the unit pc, the sample
+  extents. It reads dB in to dB out on the one level axis (default grid
+  -60..0 dB). The TypeScript twin draws it too. Added names only; the
+  moved curve counts are proven in tools/patch-count-proofs.txt.
+- curve: time_response, the delay's taps (stems: time, level, shade, leg)
+  and the reverb's decay envelope, against the kernels; the reverb's
+  decay loops are declared once as data; the TypeScript twin draws both.
+- curve: omx_curve_points_json (omx_curve_json.h), the curve function with
+  JSON text on both sides, and curve-io.schema.json (shapes/), the shape of
+  its two documents; vectors/curve-points.json, 22 rows written from closed
+  forms, never by the library. Numbers are locale-proof (a comma-decimal
+  locale touches no separator) and a repeated key is refused.
+- The EQ Q range moves the kernel and its TypeScript twin together
+  (eq-q-range-sabotage), and a stale twin goes red.
+- reverb: the layout refuses a rate or a pool that does not fit, and the
+  hrp render init refuses a track config the tracker refuses; omx_pool_take
+  refuses a length whose sum wraps.
+- install: the contract directory installs under PREFIX, never the
+  system's, and install-confined checks that make install stays inside
+  DESTDIR+PREFIX.
+- docs: the API reference by doxygen, with docs-check holding the
+  undocumented-declaration count against a baseline that only shrinks; the
+  drive, reverb, delay, chorus, flanger and every instance face are
+  documented in full.
+- Packaging: dependency floors only. omx-contract keeps its floor
+  (3.18.0) and loses its ceiling, in the spec, debian/control and omxdsp.pc;
+  omx-dsp-contract no longer declares Breaks or Replaces.
+- The old-release machinery (the v0.1.3 round-trip, the patch-release API
+  gate) is removed. Tests and checks: make check-package runs make test's
+  own list; flavour-check bounds every compile it starts; fuzz_laws holds
+  each sample of a ramp to its rule; the compressor detector oracles O5, O8
+  and O9 at the nine oracle rates; the TSan probe says why it cannot read
+  TSan.
+- release: the deb job publishes omx-dsp-contract with libomxdsp-dev, and a
+  check refuses a release that omits a binary a sibling depends on.
+
+* Sun Nov 15 2026 Pau Aliagas <linuxnow@gmail.com> - 0.32.3-1
+- packaging: the JACK headers by pkgconfig(jack) again, so the build image's
+  PipeWire JACK devel package satisfies them, and jack2's runtime
+  (jack-audio-connection-kit: jackd, libjack) by name for check-package's
+  omx-rt-gate host-buffer arm. 0.32.2's by-name jack2 devel requirement
+  conflicted with the preinstalled PipeWire one, and its RPMs were not built.
+  No built package requires jack2.
+- flavour-check: the TSan consumer runs under setarch -R; where that is not
+  allowed, TSan's "unexpected memory mapping" (address randomisation) is NOT
+  RUN by name instead of failing the package build at random.
+- Nothing in the library, its headers or the TypeScript twins changes.
+
+* Sun Nov 15 2026 Pau Aliagas <linuxnow@gmail.com> - 0.32.2-1
+- rta: omx_rta_bands, the spectrum analyser's band reduction (log-spaced bands
+  from 20 Hz to the lower of 20 kHz and Nyquist, each band's RMS level and
+  peak, the low-zoom tier under 300 Hz, the quiet gate at -60 dB), and its
+  TypeScript twin aggregateSpectrumBands, held by one vector file (#24, #31).
+- rta: omx_rta_band_delta, the difference of two taps (POST - PRE per band,
+  the wedges past a 0.4 dB deadband), and its twin bandDelta, held by one
+  vector file (#24, #31).
+- rta: the analyser's numbers declared in rta.json: band limits, tier
+  crossover, quiet gates, refresh rate, low-zoom advance, level window and
+  grid, graticule frequencies, the difference's deadband (#24, #31).
+- rt-gate: the host-buffer class, closed to jack_port_get_buffer, measured by
+  the externals arm on jack2; jack.abi judges a JACK process callback whole
+  (#24, #31).
+- omx-rta-read: new package, the spectrum of a JACK signal read and never
+  fed, before and after a processor, with their difference; null-tested on a
+  private JACK server (#24, #31).
+- fbs: the placement's calls for the operator's edits, the shared EQ cap and
+  a restored band (set_others, remove, edit, seat); FBS_RING_MEMORY_SLOTS
+  (#27).
+- hrp: the placement and stepping in C (omx_hrp_place.h) and its TypeScript
+  twin, held by one vector file; the console's clamp shared by both
+  placements (#30).
+- lint: the patch-release policy written down (BUILDING.md) and enforced:
+  patch-names-check reads every header and every declaration, allows a
+  patch to add and refuses one that removes or changes (#33).
+- fuzz: the bell, converter and take checks carry their records (#14, #17).
+- Additive: no existing function, signature, constant, behaviour or package
+  changes.
+
+* Fri Nov 13 2026 Pau Aliagas <linuxnow@gmail.com> - 0.32.1-1
+- Built against omx-contract >= 3.18.0 and below 4 (was 3.9.0), the newest the
+  channel serves, with its ceiling (D30).
+- The organisation's name: FreeMixer becomes Open-Mixer and OpenMixer; the
+  package metadata names the Open-Mixer repository.
+- release: the DEBs built beside the RPMs; a staged run publishes to the
+  staging channel (#1).
+
+* Fri Nov 06 2026 Pau Aliagas <linuxnow@gmail.com> - 0.32.0-1
+- rt-gate: omx-rt-gate, the one static real-time gate, in its own package
+  omx-rt-gate: the consumer's units compiled at -O0 -fno-inline
+  -fcallgraph-info, roots from the LV2, CLAP and PipeWire tables, one
+  forbidden list, a class table measured by its arm, the worker's result by
+  value; omx-dsp's call graphs and thread tags installed for the join
+- on aarch64 an atomic add is a call to libgcc's outline helper
+  (__aarch64_ldadd4_relax, __aarch64_ldadd4_rel, __aarch64_ldadd8_rel): each is
+  a word-atomic row, measured by the arm; the self-run prints each red with its
+  path when it fails
+- every function of the headers carries one @thread audio, worker or control
+  tag in place of the RT prose, and make test runs the gate over every tagged
+  function (the self-run)
+- curve: a term carries its band's origin (CURVE_ORIGINS: user, fbs-fixed,
+  fbs-live, hrp, room-mode); omx_curve_points_marked answers a mark per feedback corrector's
+  band and, asked, the curve over the user bands alone; the twin curvePoints
+  answers the same
+- meter: the view law moves here from the console, mix/omx_meter_view.h: the
+  fill from the -60 dBFS floor, the peak marker that falls 18 dB/s of elapsed
+  time at any draw rate, the clip word held until cleared, the LED ladder's
+  step with a quarter-step hysteresis (a bar has no release), the
+  gain-reduction reading over the reader's elapsed time through
+  omx_meter_gr_step, what a decimating subscriber keeps, and the unit of
+  each kind and measurement (omx_meter_view_unit_of); declared in
+  data/primitives/meter.json with the host read and stream rates, the kinds,
+  measurements and units
+- ts: the twin meterFill, meterMarker, meterStep, meterBarStep, meterClip,
+  meterDecimate, meterUnitOf and meterGrView, pinned by the oracle and by
+  vectors/meter-view.json at the nine oracle rates and quanta 32 to 1024,
+  installed as omxdsp/meter-view-vectors.json (omxdsp.pc meterviewvectors)
+
+* Fri Nov 06 2026 Pau Aliagas <linuxnow@gmail.com> - 0.31.0-1
+- curve: omx_curve_points (omx_curve.h), one curve function for every surface:
+  a panel description's eq_response or transfer_curve, bound to values and a
+  rate, to points; its words, codes, CURVE_POINTS_MAX and default extents
+  declared in data/primitives/curve.json
+- ts: curvePoints and the gain computer twins (gaincompDb, gaincompDbShifted,
+  gateKnee), pinned by the oracle's curve_points at the nine oracle rates
+
+* Fri Nov 06 2026 Pau Aliagas <linuxnow@gmail.com> - 0.30.1-1
+- test: the bandwidth-to-Q table is held within 4 ULP of its golden, so the
+  package's check passes with Fedora 45's libm
+- debian: the libomx-contract-dev floor carries the tilde
+- githooks: commit-msg is the shared v1 stub; CI takes its shared checks at v1
+
+* Wed Nov 04 2026 Pau Aliagas <linuxnow@gmail.com> - 0.30.0-1
+- glue: detectorTopology, default feedforward, takes comp's DETECTOR_TOPOLOGY;
+  keyHpHz has no effect in feedback (#279)
+- dynamics: the feedback loop's attack is bounded by the held input's
+  equilibrium; a program release in the loop recovers one way; only the
+  dynamics_feedback golden moves (#279)
+- fastmath: the libmvec loops run in tiles of 16, so the bits no longer depend
+  on the block size; OMX_DYN_SIMD and OMX_DRIVE_TANH_SIMD are removed (#280)
+- delay: 1/32 divisions appended; with no host tempo a synced delay keeps its
+  time; omx_delay_instance_synced(); DELAY_TEMPO_FALLBACK_BPM retired (#277)
+- gaincomp: omx_gaincomp_floor(), the one floor of an ABOVE reduction (#278)
+- The packages install their licence and a short README and no other markdown;
+  the Debian lists carry their licence lines (#281)
+- The source checks no longer pass over an empty scope in a container; SPDX
+  lines are checked by the shared check (#286)
+- Requires omx-contract 3.9.0 or later and before 4
+
+* Tue Nov 03 2026 Pau Aliagas <linuxnow@gmail.com> - 0.29.0-1
+- New: the drive shaper and the dynamics gain curves run through glibc's
+  vector maths (libmvec: tanhf, expf, log10f, powf) where the compiler and the
+  library provide it, through an omp simd declaration of our own and without
+  -ffast-math (#269). On a Raspberry Pi 5 the shaper costs 10.2 ns/sample
+  instead of 32.4 and the drive stage 187 instead of 251; on x86 the drive at
+  4x costs 50.9 instead of 69.4. The difference from libm stays below -100 dBFS
+  (drive) and -120 dBFS (dynamics); no golden moves. FASTMATH=off keeps libm.
+- The gain loops vectorise with -fopenmp-simd -fno-math-errno alone, so
+  omxdsp.pc carries no -fno-trapping-math. The gate held fully open or closed
+  costs about 5 % more than 0.28.0 on x86 (5.65 against 5.27 ns/sample).
+- A vector tanhf may return a zero of the other sign; it is the same sample.
+- data: 16 items nobody read are retired, geq's modes read GEQ_MODES, and 43
+  items gain an implementation link or a stated reader.
+- ci: the heavy jobs run where vars.OMX_RUNNER says; make test may take 90 minutes.
+- The deb's and the RPM's check run make check-package: the tests that prove
+  the built library. The sabotage and perturbation arms run in make test, in
+  CI on every pull request; under make -j4 test the deb build went past its
+  60 minutes on a 4-core runner.
+- With a libmvec that lacks a function a loop needs (aarch64 glibc before 2.40),
+  that loop takes the plain path; the gate's knee lane raises no floating-point
+  exception; a package build no longer picks up the vector flags from the
+  environment (#272).
+- Requires omx-contract 3.8.0 or later.
+- The TypeScript package also exports the four twins the console used to copy
+  (clampEqQFor, matchedPair, biquadMagnitudeDb, magnitudeSumDb) and the oracle
+  that pins the twins (@openmixer/omx-dsp/oracle).
+- The round-trip and completeness proofs over omx-dsp's own data and answers
+  live here now (make contract-proof). The BS.1770 and EBU Tech 3342 loudness
+  constants are declared once and referenced; glue, dyneq and balancer bounds
+  refer to their declared values instead of repeating the numbers.
+- The instance tests share one harness and the clone baseline is gone; CI runs
+  FreeMixer/.github's shared checks.
+
 * Sun Nov 01 2026 Pau Aliagas <linuxnow@gmail.com> - 0.28.0-1
 - New faces, each with closed-form oracles at the nine rates: clipper, upward
   (an upward compressor), glue (a bus compressor), loudlevel (a leveler to a
