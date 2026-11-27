@@ -1,50 +1,73 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
 Name: plugin-qualify
-Version:        0.18.5
+Version:        0.21.2
 Release: 1%{?dist}
 License: GPL-3.0-or-later
 Summary: Find out whether an audio plugin is safe to run in a live mixing console
-URL: https://github.com/FreeMixer/plugin-qualify
+URL: https://github.com/Open-Mixer/plugin-qualify
 
 Source0: %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
 
 BuildRequires: nodejs >= 18
 BuildRequires: npm
 # the CLAP prober, the LV2 measurer and their interposer: the CLAP headers and lilv from Fedora,
-# pin.h from plugin-hostd-devel, the declared sample rates from omx-contract-devel, the LV2 host
-# features from omx-clap-lv2-devel (a static archive: nothing of it is needed at run time)
+# pin.h from plugin-db-devel, protocol.h from plugin-hostd-protocol-devel, the declared sample rates and the one JSON string
+# writer (<omxcontract/omx_json_write.h>, 3.9.1) from omx-contract-devel, the LV2 host features from omx-clap-lv2-devel (a static archive: nothing of it is needed at run time)
 BuildRequires: gcc
 BuildRequires: make
 BuildRequires: pkgconfig
-BuildRequires: pkgconfig(clap)
+BuildRequires: pkgconfig(clap) >= 1.2.10
 BuildRequires: pkgconfig(lilv-0)
 BuildRequires: pkgconfig(lv2)
-BuildRequires: pkgconfig(plugin-hostd) >= 0.15.3
-BuildRequires: pkgconfig(omx-contract) >= 3.4.0
-BuildRequires: pkgconfig(omx-clap-lv2) >= 0.26.2
-BuildRequires: pkgconfig(omxdsp) >= 0.21.0
+BuildRequires: pkgconfig(plugin-db)
+BuildRequires: pkgconfig(plugin-hostd-protocol)
+BuildRequires: pkgconfig(omx-contract)
+# the omx-contract module packaging/build.sh links in place of the registry's and bundles beside the package (%{_prefix}/lib/omx-contract)
+BuildRequires: omx-contract
+BuildRequires: pkgconfig(omx-clap-lv2)
+BuildRequires: pkgconfig(omxdsp)
+# src/dsp-rates.generated.ts is rendered from omx-dsp's rates file (tools/gen-dsp-rates.mjs), which its contract package ships
+BuildRequires: omx-dsp-contract
 BuildRequires: systemd-rpm-macros
 
 Requires: nodejs >= 18
 Requires: python3
+# the program reads the qualification domain at start-up: plugin-hostd's, shipped by its contract package
+Requires: plugin-hostd-contract
+# 0.21.0 stopped building the -contract subpackage that shipped the domain before; a host that has it upgrades only when
+# this release declares it gone, else its files conflict with plugin-hostd-contract's
+Obsoletes: plugin-qualify-contract < 0.21.0
+# the LV2 units' words are plugin-db's `lv2` domain (tools/descriptors.py unit_words), shipped by its contract package
+Requires: plugin-db-contract
 # the measurer and the LV2 host probe link lilv, and the descriptors read it through python3-lilv
 Requires: lilv-libs
 Requires: python3-lilv
 # the scanned descriptors are held to omx-contract's schema before they are written (tools/descriptors.py)
 Requires: python3-jsonschema
-# plugin-hostd-probe, the runner every CLAP plugin is measured through; --pin-files, which the sync takes its pins from, first released in 0.15.0
-# 0.15.3: the memory footprint in the probe output, without which every host with a budget reads unmeasured (#114)
-Requires: plugin-hostd >= 0.15.3
-Recommends: mod-host
-# omx-clap-scan, which lists the plugins in a .clap before each is qualified; from 0.23.0 its rows carry the
+# plugin-hostd-probe, the runner every CLAP plugin is measured through; --pin-files, which the sync takes its pins from
+# the memory footprint in the probe output, without which every host with a budget reads unmeasured (#114)
+# --search-path, the directories the sync scans (plugin-qualify#9)
+# plugin-hostd-probe describe, the one describe (this package keeps no copy)
+Requires: plugin-hostd
+# the probe domain (the words of a probe's outcomes and signals, contract.d/probe/ there) that the judging code reads at run
+# time (src/probe-domain.ts); it is plugin-hostd-protocol's
+Requires: plugin-hostd-protocol-contract
+# mod-host is the comparison host: --host-profile mod-host and the hosting sweep run it when it is installed, and
+# without it those verdicts read mod-host.not-installed. Nothing else uses it, so it is only suggested; a machine
+# that runs a published comparison or benchmark installs mod-host (and jalv) itself.
+Suggests: mod-host
+# omx-clap-scan, which lists the plugins in a .clap before each is qualified; its rows carry the
 # remote-control pages (remote_controls), which the descriptors keep
-Requires: omx-clap-host >= 0.23.0
+Requires: omx-clap-host
 # the hosting codes' TypeScript modules, which the shipped tools/gen-hosting-codes.mjs reads through
-# tools/clap-core-tsdir.mjs (the CLI's codes are generated at build time, src/hosting-codes.generated.ts):
-# /usr/share/omx-clap-core/ts, in the runtime package omx-clap-core from 0.17.0 on; the host above brings the same version
-# 0.25.1: the hosting.memory.* codes (#114); 0.26.2: the guarded plugin call and hosting.stability.callee-saved-clobbered
-Requires: omx-clap-core >= 0.26.2
+# tools/clap-tsdir.mjs (the CLI's codes are generated at build time, src/hosting-codes.generated.ts):
+# /usr/share/omx-clap/ts, in the runtime package omx-clap-libs (omx-clap-core before 0.34.0); the host above brings the same version
+Requires: omx-clap-libs
+# the qualification store: the sync reads it through plugin-qualification-db and writes its records through
+# plugin-qualification-db-write (which brings plugin-qualification-db-schema); the store spec's section 7.
+Requires: plugin-qualification-db
+Requires: plugin-qualification-db-write
 %{?systemd_requires}
 
 # The JavaScript and Python are scripts run by their interpreters, never compiled modules.
@@ -61,6 +84,7 @@ under a real host with memory checking, and gives one plain verdict. Anything
 it could not measure is never a pass. Use it to vet a plugin before a gig, to
 curate a plugin collection, or to judge the same plugin against the rules of
 different hosts.
+Its documentation is on openmixer.org.
 
 %prep
 %autosetup
@@ -69,7 +93,7 @@ different hosts.
 %make_build -C native
 
 %install
-packaging/build.sh %{buildroot} %{_prefix}/lib
+PREFIX=%{_prefix} packaging/build.sh %{buildroot} %{_prefix}/lib
 %make_install -C native LIBEXECDIR=%{_libexecdir}/%{name}
 install -d %{buildroot}%{_unitdir} %{buildroot}%{_presetdir} %{buildroot}%{_systemdgeneratordir}
 install -m 0755 packaging/systemd/plugin-qualify-sync-generator %{buildroot}%{_systemdgeneratordir}/
@@ -78,6 +102,11 @@ install -m 0644 packaging/systemd/plugin-qualify-sync.service packaging/systemd/
 install -m 0644 packaging/systemd/80-plugin-qualify.preset %{buildroot}%{_presetdir}/
 install -D -m 0644 packaging/systemd/plugin-qualify.tmpfiles.conf %{buildroot}%{_tmpfilesdir}/plugin-qualify.conf
 install -m 0755 packaging/trigger-scan.sh %{buildroot}%{_libexecdir}/%{name}/trigger-scan
+# the catalogs are the language packs' (each /usr/share/plugin-qualify/catalogs/<lang>.json, where the readers look);
+# the installed module carries none
+install -d %{buildroot}%{_datadir}/%{name}/catalogs
+install -m 0644 catalogs/*.json %{buildroot}%{_datadir}/%{name}/catalogs/
+rm -r %{buildroot}%{_prefix}/lib/node_modules/@openmixer/plugin-qualify/catalogs
 
 # the preset enables the timer and the path unit; nothing here runs a sweep: the timer fires at the next boot,
 # and the path unit, armed once the transaction is over, waits for a minute of quiet before its first run
@@ -88,10 +117,6 @@ systemd-tmpfiles --create %{_tmpfilesdir}/plugin-qualify.conf >/dev/null 2>&1 ||
 %posttrans
 if [ -d /run/systemd/system ] && systemctl -q is-enabled plugin-qualify-sync.path 2>/dev/null; then
   systemctl start plugin-qualify-sync.path >/dev/null 2>&1 || :
-fi
-# an upgrade: the pins on disk get the files this plugin-hostd collects, measuring nothing (plugin-qualify#239)
-if [ -s /var/lib/omx/qualify-sync.json ]; then
-  %{_bindir}/plugin-qualify-sync --system --refresh-pins --no-wait >/dev/null 2>&1 || :
 fi
 
 # a plugin package installed, upgraded or removed in a standard folder: one scan per transaction
@@ -126,8 +151,251 @@ fi
 %{_tmpfilesdir}/plugin-qualify.conf
 %{_prefix}/lib/node_modules/@openmixer/
 %{_libexecdir}/%{name}/
+%dir %{_datadir}/%{name}
+%dir %{_datadir}/%{name}/catalogs
+
+# BEGIN langpacks: generated by langpacks.py, do not edit
+%package langpack-ca
+Summary: The ca catalog of plugin-qualify's codes
+BuildArch: noarch
+Requires: plugin-qualify = %{version}-%{release}
+Supplements: (plugin-qualify and langpacks-ca)
+
+%description langpack-ca
+The sentences of plugin-qualify's codes in the language ca, read by every
+surface that shows them on a host in that locale; without it a surface shows
+the English source sentence.
+
+%files langpack-ca
+%{_datadir}/plugin-qualify/catalogs/ca.json
+
+%package langpack-es
+Summary: The es catalog of plugin-qualify's codes
+BuildArch: noarch
+Requires: plugin-qualify = %{version}-%{release}
+Supplements: (plugin-qualify and langpacks-es)
+
+%description langpack-es
+The sentences of plugin-qualify's codes in the language es, read by every
+surface that shows them on a host in that locale; without it a surface shows
+the English source sentence.
+
+%files langpack-es
+%{_datadir}/plugin-qualify/catalogs/es.json
+
+%package langpack-fr
+Summary: The fr catalog of plugin-qualify's codes
+BuildArch: noarch
+Requires: plugin-qualify = %{version}-%{release}
+Supplements: (plugin-qualify and langpacks-fr)
+
+%description langpack-fr
+The sentences of plugin-qualify's codes in the language fr, read by every
+surface that shows them on a host in that locale; without it a surface shows
+the English source sentence.
+
+%files langpack-fr
+%{_datadir}/plugin-qualify/catalogs/fr.json
+
+%package langpack-de
+Summary: The de catalog of plugin-qualify's codes
+BuildArch: noarch
+Requires: plugin-qualify = %{version}-%{release}
+Supplements: (plugin-qualify and langpacks-de)
+
+%description langpack-de
+The sentences of plugin-qualify's codes in the language de, read by every
+surface that shows them on a host in that locale; without it a surface shows
+the English source sentence.
+
+%files langpack-de
+%{_datadir}/plugin-qualify/catalogs/de.json
+
+%package langpack-it
+Summary: The it catalog of plugin-qualify's codes
+BuildArch: noarch
+Requires: plugin-qualify = %{version}-%{release}
+Supplements: (plugin-qualify and langpacks-it)
+
+%description langpack-it
+The sentences of plugin-qualify's codes in the language it, read by every
+surface that shows them on a host in that locale; without it a surface shows
+the English source sentence.
+
+%files langpack-it
+%{_datadir}/plugin-qualify/catalogs/it.json
+
+%package langpack-pt
+Summary: The pt catalog of plugin-qualify's codes
+BuildArch: noarch
+Requires: plugin-qualify = %{version}-%{release}
+Supplements: (plugin-qualify and langpacks-pt)
+
+%description langpack-pt
+The sentences of plugin-qualify's codes in the language pt, read by every
+surface that shows them on a host in that locale; without it a surface shows
+the English source sentence.
+
+%files langpack-pt
+%{_datadir}/plugin-qualify/catalogs/pt.json
+# END langpacks
 
 %changelog
+* Tue Nov 24 2026 Pau Aliagas <linuxnow@gmail.com> - 0.21.2-1
+- The npm publish job marks its container checkout safe for git, so the suite it
+  runs before publishing reads the tree (0.21.1 reached no npm registry).
+
+* Tue Nov 24 2026 Pau Aliagas <linuxnow@gmail.com> - 0.21.1-1
+- every shipped script is executable, so lintian passes the DEB (0.21.0's arm64
+  DEB was refused on tools/gen-dsp-rates.mjs)
+- plugin-qualify-sync imports QualificationStore, which its stored-plugin count
+  constructs; the store's commands are handed the installed contract directory
+- the release's Fedora install check names omx-clap-libs as the owner of the
+  hosting codes, and a rerun keeps a tarball already attached with the same bytes
+- the suite of ci.yml and publish.yml runs in a fedora:45 container with the
+  channel, which serves plugin-hostd 0.21
+
+* Sun Nov 22 2026 Pau Aliagas <linuxnow@gmail.com> - 0.21.0-1
+- Sorting pass: V5, V6, V8, V9, V18, V19, V24 and V25.
+
+* Fri Nov 20 2026 Pau Aliagas <linuxnow@gmail.com> - 0.20.7-1
+- the qualification domain 1.4.0 holds the words of the record store, the 14 kinds
+  of an adapter code, the memory-bound outcome and the adapter hosts; the adapter
+  codes and the memory-bound outcome are read from it (#113, #115, #136)
+- reasons and usage errors are codes, every language filled by the router (#145)
+- the qualification record holds the package its binary came from (#124)
+- the audio thread decides: plugin-qualify's own threads are conditional and
+  groupable (#119)
+- entry points decide "run, not imported" with omx-contract's isMain (#134)
+- packages are built for Fedora 45, RPM for x86_64 only (#121)
+- the release install job takes its cells and runners from check-matrix (#117, #131)
+- floors: omx-contract rises to 3.20.2 (#139); plugin-hostd rises to 0.20.8, the
+  published fix of 0.20.7's protocol ceiling; no ceilings
+
+* Wed Nov 18 2026 Pau Aliagas <linuxnow@gmail.com> - 0.20.6-1
+- the qualification domain ships in the new plugin-qualify-contract package and is
+  read at run time (#105, #109)
+- ajv now ships in the package; the installed program failed to start since #105 (#109)
+- dependencies state floors only, no upper bound (#109)
+- the sync fills plugin-db's store, in plugin-db's grammar (#73, #77)
+- schema addresses in the descriptor writers and their field fixtures name
+  https://openmixer.org/schema/omx-contract/v3/ (#108)
+
+* Sat Nov 14 2026 Pau Aliagas <linuxnow@gmail.com> - 0.20.5-1
+- built and run against the 3.18.0 pass's releases: omx-contract >= 3.18.0 and < 4;
+  omx-clap-host, omx-clap-core and omx-clap-lv2 >= 0.32.5 and < 0.33; plugin-hostd
+  >= 0.20.7 and < 0.21; plugin-hostd-protocol >= 0.5.9 and < 0.6; omx-dsp >= 0.32.1
+  and < 0.33; plugin-db >= 0.4.4 and < 0.5 (D30); make deps fetches those tags
+- here: the facts of this machine for a plugin-db query, --json by plugin-db's keys
+  (#56, #59)
+- lv2-measure sends an integer port integers and a toggled port 0 or 1; the LV2
+  fixture set is 28 with a stepped port (#29, #62)
+- ZamVerb: its integer room port is no longer swept as a float, so it no longer
+  reloads its impulse response for every value; 30 lifecycles at 192 kHz in
+  512-frame blocks take 55 s instead of 272 s, inside the wall clock (#62)
+- a pass that hits the memory bound or crashes ends on its own and later passes are
+  still measured; Surge XT no longer loses its document (#61)
+- the organisation's name is Open-Mixer, the project's OpenMixer (#63)
+- contract files keep the $schema the floor's reader reads
+- CI builds against the channel, never the staging channel, guarded (D25, #64, #65);
+  a release dispatch can catch a served version up (#58)
+
+* Fri Nov 13 2026 Pau Aliagas <linuxnow@gmail.com> - 0.20.4-1
+- built and run against the inner layers' latest releases: omx-clap-host, omx-clap-core
+  and omx-clap-lv2 >= 0.32.3 and < 0.33 (0.20.3 stopped below 0.32 and could not be
+  installed beside omx-clap-host 0.32), plugin-hostd >= 0.20.5, plugin-db >= 0.4.1 and
+  plugin-hostd-protocol >= 0.5.7, each below the next minor; make deps fetches the two
+  headers from those tags
+- compare and pin verdicts are codes with catalogs; language packs (#22)
+- a Python reader of a record's figures (#37)
+- refused plugins: the sets are run again with the child's stderr kept, and a refused
+  row's stderr reads back from its record (#6)
+- a staged run publishes to the staging channel
+- the CLAP floor of the build is 1.2.10, as in the Debian packaging (#30, #44)
+- describe, the scan that builds a plugin's descriptor from a format's field dump, is
+  taken in from plugin-hostd, in C; the native build takes libcjson >= 1.7.15 and < 2
+  for it (#31)
+- the pin and put-judged calls go into plugin-db's store (#38)
+- test: pin-refresh's live arm has an LV2 directory of its own (#50, #52)
+
+* Wed Nov 11 2026 Pau Aliagas <linuxnow@gmail.com> - 0.20.3-1
+- the directories the sync scans are the ones plugin-hostd --search-path prints
+  for hostd_conf, a new setting (plugin-hostd's own settings file by default);
+  lv2_path, lv2_extra, clap_path and clap_extra are refused in qualify.conf and
+  as flags, with a pointer to plugin-hostd's settings file; a list plugin-hostd
+  takes from its environment or default is said to possibly differ from the running
+  daemon's (#9)
+- the path unit's drop-in holds the folders plugin-hostd --search-path prints
+- built and run against the inner layers' latest releases: plugin-hostd >= 0.20.3
+  (its --search-path), omx-clap-host, omx-clap-core and omx-clap-lv2 >= 0.31.2,
+  each below the next minor
+- the manual page, the overview and the CLAP host the qualifier presents name
+  Open-Mixer/plugin-qualify and OpenMixer, not FreeMixer
+
+* Tue Nov 10 2026 Pau Aliagas <linuxnow@gmail.com> - 0.20.2-1
+- built and run against the inner layers' latest releases: plugin-hostd >= 0.20.2,
+  omx-clap-host, omx-clap-core and omx-clap-lv2 >= 0.31.2, plugin-hostd-protocol
+  >= 0.5.3, plugin-db >= 0.3.1, each below the next minor
+- make deps fetches the protocol header from plugin-hostd-protocol v0.5.3 and
+  pin.h from plugin-db v0.3.1, the packages' floors
+
+* Mon Nov 09 2026 Pau Aliagas <linuxnow@gmail.com> - 0.20.1-1
+- record sets per cell: the sync takes only a set measured at the cell it runs
+  at, and plugin-qualify-records-package writes one package per cell (#317)
+- the isolated step also runs for a verdict with a conditional reason beside
+  the memory gap (#319)
+- records carry plugin-db's judged layer: the latency line, the rules and the
+  hosting epoch
+- records say what was measured: not-attempted cells, the pins of a cost pass,
+  the host class and the voices (#316)
+- built against omx-contract >= 3.12.0 and < 4
+
+* Mon Nov 09 2026 Pau Aliagas <linuxnow@gmail.com> - 0.20.0-1
+- built and run against the wave's releases: plugin-hostd >= 0.20.0 and < 0.21,
+  omx-clap-host, omx-clap-core and omx-clap-lv2 >= 0.31.0 and < 0.32,
+  plugin-hostd-protocol >= 0.5.1 and < 0.6, plugin-db >= 0.3.0 and < 0.4,
+  omx-dsp >= 0.32.0 and < 0.33, omx-contract >= 3.11.0 and < 4, CLAP >= 1.2.7
+  and < 2
+
+* Sat Nov 07 2026 Pau Aliagas <linuxnow@gmail.com> - 0.19.4-1
+- A probe run's child stderr is kept beside its record, as
+  <stem>.<offer>.stderr.<sha256 first 12>.log, the hash the probe copy's logs
+  cites; the probe copy cites every cell's stderr, not only the first cell's.
+  A plugin the sync no longer finds loses its stderr files with its record.
+* Fri Nov 06 2026 Pau Aliagas <linuxnow@gmail.com> - 0.19.1-1
+- Floors and ceilings follow the wave: plugin-db >= 0.2.0 and < 0.3, plugin-hostd-protocol
+  >= 0.4.0 and < 0.5, plugin-hostd < 0.20, omx-clap-core and omx-clap-host < 0.31
+* Wed Nov 04 2026 Pau Aliagas <linuxnow@gmail.com> - 0.19.0-1
+- plugin-qualify compare: every plugin under omx-clap-host, plugin-hostd, mod-host
+  and jalv with the same checks on one private JACK server, one row per plugin
+  per host; --publish needs mod-host and jalv installed (#292)
+- A plugin whose call changed a callee-saved register is conditional, isolated
+  only (#283)
+- A host with no JACK client is no evidence about the plugin; lilv is required
+  and loaded by its soname (#286)
+- The sync: a memory gap alone takes the isolated step (#287); a distributed
+  record is judged again, and one that never took latency is measured (#289)
+- mod-host is suggested, not recommended (#291)
+- A port's unit is the word omx-contract's units sheet gives it
+- The shared FreeMixer/.github checks (#288); the package installs its licence and
+  a short README and no other markdown
+- The pin header comes from plugin-db, the protocol header from
+  plugin-hostd-protocol (#299)
+- Every tool spells its JSON string literals through omx-contract's one writer,
+  so 0x7f is escaped the same everywhere (#296)
+- The live memory test reads which limit the runner applies, and CI cannot skip
+  it (#297)
+- The CLAP thread pool is granted by measuring it: a plugin that offers
+  clap.thread-pool is first watched on real helper threads under the
+  interposer, then run alone with the pool off and on, and its pin gets
+  pool=cores when the pool is safe and faster, pool=off when it is not;
+  --pool-only runs the step a record owes
+- A CLAP plugin under a directory with a space in its name is pinned: its uri is
+  one quoted word of the pin line
+- Floors and ceilings: plugin-db >= 0.1.0 and < 0.2, plugin-hostd-protocol
+  >= 0.3.0 and < 0.4, omx-contract >= 3.9.1 and < 4, omx-clap-core and
+  omx-clap-host < 0.30, plugin-hostd < 0.19, omx-dsp < 0.31
+
 * Sun Nov 01 2026 Pau Aliagas <linuxnow@gmail.com> - 0.18.5-1
 - Each rate is measured on an instance of its own. Reactivating one instance at
   another rate crashed LSP's probes; the CLAP crashes rerun on a Raspberry Pi 5
@@ -276,8 +544,8 @@ fi
 - The hosting codes are read from omx-clap-core's installed TypeScript
   module instead of omx-contract (the contract split moved
   data/hosting/*.json there): HOSTING_CODE is omx-clap-core's tables now,
-  found at pkg-config --variable=tsdir omx-clap-core, the fetched checkout,
-  or /usr/share/omx-clap-core/ts (OMX_CLAP_CORE_TSDIR overrides)
+  found at pkg-config --variable=tsdir omx-clap, the fetched checkout,
+  or /usr/share/omx-clap/ts (OMX_CLAP_CORE_TSDIR overrides)
 - Two writes stop, as omx-clap-core 0.13.0 did: a topology past the
   auxiliary limit is hosting.topology.too-many-ports instead of the retired
   extra-inputs-fed-silence, and a CLAP's feature list is no longer judged
@@ -427,14 +695,14 @@ fi
 
 * Sun Oct 11 2026 Pau Aliagas <linuxnow@gmail.com> - 0.2.0-1
 - New hosting code `hosting.output.non-finite`: the refusal the
-  libomx-clap-core CLAP host gives a plugin whose output goes non-finite.
-- `CLAP_CORE_REFUSALS` lists the refusals libomx-clap-core returns from
+  libomx-clap CLAP host gives a plugin whose output goes non-finite.
+- `CLAP_CORE_REFUSALS` lists the refusals libomx-clap returns from
   open, activate and the timed open, each by the hosting code it answers
   with.
 - `ScalingNoteCode` types the words `latency.scalingNote` may carry, and a
   test keeps `benchmark.py`'s scaling notes equal to the declared list.
 - The CLAP host extensions list is documented as the mirror of the header
-  libomx-clap-core's host object offers.
+  libomx-clap's host object offers.
 
 * Thu Oct 08 2026 Pau Aliagas <linuxnow@gmail.com> - 0.1.1-1
 - plugin-qualify installs from the FreeMixer package channel: `dnf install
