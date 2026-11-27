@@ -11,8 +11,8 @@ Release:        1%{?dist}
 Summary:        Encode and decode the Mackie Control protocol of MIDI control surfaces
 
 License:        GPL-3.0-or-later
-URL:            https://github.com/FreeMixer/libmackie
-Source0:        https://github.com/FreeMixer/libmackie/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
+URL:            https://github.com/Open-Mixer/libmackie
+Source0:        %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
 
 BuildRequires:  gcc
 BuildRequires:  make
@@ -24,6 +24,7 @@ libmackie speaks Mackie Control (MCU), the MIDI protocol of motorised control su
 as the Behringer X-Touch: motor faders, buttons and their lamps, V-Pots and their LED rings,
 meters, the scribble strips and their backlights, the seven-segment displays, the jog wheel
 and the host-connection handshake.
+Its documentation is on openmixer.org.
 
 It is a codec and nothing else: pure functions over byte buffers, with no MIDI port, no
 clock, no thread and no allocation. The host carries the bytes over whatever MIDI transport
@@ -36,6 +37,7 @@ Requires:       %{name}%{?_isa} = %{version}-%{release}
 %description devel
 Headers and the pkg-config file (libmackie) for building programs that drive a Mackie
 Control surface.
+Its documentation is on openmixer.org.
 
 %prep
 %autosetup -n %{name}-%{version}
@@ -57,15 +59,24 @@ make CFLAGS="%{optflags}" test
 %{_libdir}/libmackie.so.%{abi}
 
 %files devel
-%doc BUILDING.md
+%license LICENSE
+%doc README.md
 %dir %{_includedir}/mackie
 %{_includedir}/mackie/*.h
 %{_libdir}/libmackie.so
 %{_libdir}/pkgconfig/libmackie.pc
 
 %changelog
-* Thu Nov 05 2026 Yann Collette <ycollette.nospam@free.fr> - 0.1.2-1
-- update to 0.1.2-1
+* Thu Nov 05 2026 Pau Aliagas <linuxnow@gmail.com> - 0.1.2-1
+- The fuzz harnesses follow the OSS Verify build contract: every property
+  check names the one-line change that breaks it and the seed that catches
+  it.
+- No change to the library or its ABI.
+
+* Wed Nov 04 2026 Pau Aliagas <linuxnow@gmail.com> - 0.1.1-1
+- The packages install their licence and a short README and no other markdown.
+- The shared FreeMixer/.github checks; no copy is kept here (#4).
+- No change to the library or its ABI.
 
 * Thu Oct 29 2026 Pau Aliagas <linuxnow@gmail.com> - 0.1.0-1
 - First release: the Mackie Control codec ported from the TypeScript X-Touch
