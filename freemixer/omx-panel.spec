@@ -1,41 +1,73 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pau Aliagas <linuxnow@gmail.com>
-# the build runs with --nodeps, without systemd-rpm-macros: the unit directory is then the one it defines
+# the build runs with --nodeps, without systemd-rpm-macros and python3-devel: the unit directory and the Python module
+# directory are then the ones it defines
 %{!?_unitdir:%global _unitdir %{_prefix}/lib/systemd/system}
+%{!?_presetdir:%global _presetdir %{_prefix}/lib/systemd/system-preset}
+# likewise python3-devel's macro: where this python3 keeps pure modules
+%{!?python3_sitelib:%global python3_sitelib %(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib"))')}
 
 Name: omx-panel
-Version: 0.9.1
+Version: 0.17.1
 Release: 1%{?dist}
 License: GPL-3.0-or-later
 Summary: Panels for LV2 and CLAP plugins, generated from what each plugin declares
-URL: https://github.com/FreeMixer/omx-panel
-BuildArch: noarch
+URL: https://github.com/Open-Mixer/omx-panel
+# omx-panel itself is architecture independent; the renderer library (omx-panel-render) is not, so the build is per
+# architecture
 
 Source0: %{url}/archive/v%{version}/%{name}-%{version}.tar.gz
 
 BuildRequires: make
+BuildRequires: python3-devel
 BuildRequires: sed
 BuildRequires: nodejs >= 18
 # npm ci fetches typescript (the build) and ajv (the validator, bundled below) from the registry, unless Source0 is
 # the vendored tarball (tools/vendored-source.sh), which holds them; the build still runs npm itself
 BuildRequires: npm
-# %%check reads the installed vocabulary: omx-contract's schema, plugin-hostd's LV2 table, and the param-contract
-# unit sheet (omx-contract's OMX_PARAM_CONTRACT_UNITS, from 3.6.0); nothing of omx-plugins, which builds with this package
-BuildRequires: omx-contract-data >= 3.6.0
-BuildRequires: plugin-hostd-contract >= 0.12.0
-# omx-modgui-sync lists the LV2 plugins with lilv and scans one with no descriptor with plugin-hostd-probe
+# %%check reads the installed vocabulary: omx-contract's schema, the standard units of its param domain (from 3.21.0) and
+# the units the param-contract extension serves (PARAM_UNITS_CLAP_ENCODED, from 3.22.0);
+# nothing of omx-plugins, which builds with this package, and nothing of plugin-hostd or omx-clap (sorting pass P1, P2)
+BuildRequires: omx-contract-data
+# %%check groups ports by what plugin-db's F1 mapping says an LV2 designation means (its lv2 domain, sorting pass P3)
+BuildRequires: plugin-db-contract
+# %%check formats and validates the panel domain with omx-contract's CLI (omx-contract, /usr/lib/omx-contract/bin/omx-contract.mjs),
+# and reads omx-dsp's curve function from its packaged module (omx-dsp-wasm, noarch, /usr/share/omx-dsp/wasm/omx-dsp.wasm)
+BuildRequires: omx-contract
+BuildRequires: omx-dsp-wasm
+# the tools' isMain: @openmixer/omx-contract/entry, reached through node_modules/@openmixer/omx-contract, a link to
+# /usr/lib/omx-contract
+Requires: omx-contract
+# omx-modgui-sync lists the LV2 plugins with lilv and scans one with no descriptor with plugin-hostd-probe. Fedora's
+# python3-lilv loads liblilv-0.so, the name only lilv-devel installs; without it `import lilv` fails. The package
+# does not ask for lilv-devel (tools/runtime-install-check.sh: no development package at runtime), so a desk that
+# runs omx-modgui-sync installs it beside python3-lilv; the build and CI do.
 Recommends: python3-lilv
 Recommends: plugin-hostd
-# %%check runs omx-modgui-sync over a bundle
+# %%check runs omx-modgui-sync over a bundle (lilv-devel: the liblilv-0.so python3-lilv loads)
 BuildRequires: python3-lilv
+BuildRequires: lilv-devel
 BuildRequires: systemd-rpm-macros
+# the renderer library (renderer/Makefile): cJSON, omx-contract's C headers and omx-dsp's meter view
+BuildRequires: gcc
+BuildRequires: pkgconfig(libcjson)
+# the panel domain is installed by omx-contract's domain installer (install-contract-dir.sh --domain) into
+# %%{omx_contract_dir}; %%check validates and formats it with omx-contract and opens it with omx-domain
+BuildRequires: omx-contract-devel
+BuildRequires: libomx-domain-devel
+BuildRequires: pkgconfig(omxdsp)
+# the descriptions store (store/Makefile): SQLite at its floor (STRICT, json_valid), cJSON and libomx-domain above
+BuildRequires: sqlite-devel >= 3.38.0
 
 Requires: nodejs >= 18
-# the layout reads omx-contract's meanings and plugin-hostd's unit table from the contract directory these install
-Requires: omx-contract-data >= 3.6.0
-Requires: plugin-hostd-contract >= 0.12.0
-# the descriptors of omx-plugins' plugins, for modgui --installed
-Recommends: omx-plugins-contract >= 0.15.0
+# the layout reads omx-contract's meanings and standard units (its param domain) from the contract directory it installs
+Requires: omx-contract-data
+# the tools read their panel words (families, widgets, display kinds and sources, placements) from the panel domain
+Requires: omx-panel-contract = %{version}-%{release}
+# the port-group inference reads plugin-db's F1 mapping of the LV2 designations (its lv2 domain)
+Requires: plugin-db-contract
+# the MOD GUI's curves: omx-dsp's loadCurve, reached through node_modules/@openmixer/omx-dsp, a link to the files it installs
+Requires: omx-dsp-wasm
 Provides: bundled(nodejs-ajv)
 
 %description
@@ -46,42 +78,454 @@ Zynthian in the omx look, imports a plugin's own MOD GUI into a skin package,
 and carries the skin package schema, its validator and the directory skin
 packages are installed into. The omx-panel command runs each; the tools are
 under /usr/share/omx-panel for a build that calls them.
+Its documentation is on openmixer.org.
+
+%package contract
+Summary: The panel domain: the words a panel description speaks
+BuildArch: noarch
+
+%description contract
+The panel domain (contract.d/panel): the families, widgets, display kinds,
+display sources and placements a panel description speaks, with their
+translations, and the gestures domain (contract.d/gestures): the gesture
+words, timings, thresholds, table and codes every surface moves a panel's
+controls with, installed into the contract directory where omx-contract's
+loader reads them, and the panel domain's codes header omxdomain/panel_codes.h.
+A program that reads these words requires this package.
+
+%package -n omx-panel-render
+Summary: The omx-panel renderer, a library that draws a panel description into a pixel buffer
+# the renderer reads the look, the geometry and the fonts omx-panel installs under /usr/share/omx-panel/tools
+Requires: omx-panel%{?_isa} = %{version}-%{release}
+
+%description -n omx-panel-render
+libomx-panel-render.so.1 draws a panel description in the omx look into a CPU
+pixel buffer and answers input with the one gesture vocabulary. A surface loads
+it at run time (Zynthian's panel view); its look, geometry and fonts are
+omx-panel's.
+
+%package -n omx-panel-render-devel
+Summary: Header, link and pkg-config file of the omx-panel renderer
+Requires: omx-panel-render%{?_isa} = %{version}-%{release}
+Requires: pkgconfig(libcjson)
+
+%description -n omx-panel-render-devel
+The headers omx_panel_render.h and omx_panel_gesture.h, the
+libomx-panel-render.so link and the omx-panel-render pkg-config file, to
+build against the omx-panel renderer and its gesture reference.
+
+%package -n omx-panel-store
+Summary: The descriptions store of panel descriptions: its library and its command
+# the store checks its words against the panel domain at open and at put
+Requires: omx-panel-contract = %{version}-%{release}
+# without a base the store answers absent and its readers infer: the base package makes it a store
+Recommends: omx-panel-descriptions
+
+%description -n omx-panel-store
+libomx-panel-store.so.0 reads and writes the descriptions store: the base, the
+system layer and the user layer of panel.sqlite, merged in that order of
+precedence. The command omx-panel-store gets, puts and removes an entry and
+checks the layers; omx-panel's tools and the console's server call it.
+
+%package -n omx-panel-descriptions
+Summary: The base of the descriptions store: panel descriptions of the reference plugin sets
+BuildArch: noarch
+
+%description -n omx-panel-descriptions
+The base of the descriptions store, /usr/share/omx/panel/panel.sqlite: each
+reference plugin's panel description and port groups, derived once, keyed by
+its binary's SHA-256, read below the system and user layers. One file serves
+every architecture.
+
+%package -n omx-panel-store-devel
+Summary: Header, link, pkg-config file and schema of the descriptions store
+Requires: omx-panel-store%{?_isa} = %{version}-%{release}
+Requires: sqlite-devel >= 3.38.0
+Requires: pkgconfig(libcjson)
+Requires: libomx-domain-devel
+
+%description -n omx-panel-store-devel
+The header omx-panel/omx_panel_store.h, the libomx-panel-store.so link, the
+omx-panel-store pkg-config file and the store's DDL (panel.sql), to build
+against the descriptions store.
+
+%package -n python3-omx-panel
+Summary: omx-panel's document shapes for Python: import omx_panel.shapes.gestures and the others
+BuildArch: noarch
+Requires: python3
+
+%description -n python3-omx-panel
+The Python package omx_panel: omx_panel.shapes.<name> holds the typed dictionaries
+of the documents omx-panel owns (the gesture declaration with its words, inputs and
+widgets, the gesture run's control, event and answer, a look role, a refusal code),
+generated from the schemas the omx-panel package ships, so a Python consumer imports
+the words instead of restating them.
 
 %prep
 %autosetup
 
 %build
 test -d node_modules || npm ci --no-audit --no-fund
+make link-packaged PREFIX=%{_prefix} DATADIR=%{_datadir}
 %make_build
+%make_build -C renderer WINDOW=0 PREFIX=%{_prefix} LIBDIR=%{_libdir} INCLUDEDIR=%{_includedir} DATADIR=%{_datadir}
+%make_build -C store PREFIX=%{_prefix} LIBDIR=%{_libdir} INCLUDEDIR=%{_includedir}
+make base
 
 %install
 %make_install PREFIX=%{_prefix} BINDIR=%{_bindir} DATADIR=%{_datadir} UNITDIR=%{_unitdir} SYSCONFDIR=%{_sysconfdir}
+make install-renderer DESTDIR=%{buildroot} PREFIX=%{_prefix} LIBDIR=%{_libdir} INCLUDEDIR=%{_includedir} BINDIR=%{_bindir} DATADIR=%{_datadir}
+make install-store DESTDIR=%{buildroot} PREFIX=%{_prefix} LIBDIR=%{_libdir} INCLUDEDIR=%{_includedir} BINDIR=%{_bindir} DATADIR=%{_datadir} MANDIR=%{_mandir}
+make install-base DESTDIR=%{buildroot} DATADIR=%{_datadir}
+# the one pass's unit is enabled by default where systemd exists (docs/descriptions-store.md 14, 5): the preset says so
+install -D -m 0644 systemd/80-omx-panel.preset %{buildroot}%{_presetdir}/80-omx-panel.preset
+
+make install-python DESTDIR=%{buildroot} PYTHONDIR=%{python3_sitelib}
 
 %check
-make test
+OMX_PANEL_SHAPES=packaged OMX_CONTRACT_CLI=/usr/lib/omx-contract/bin/omx-contract.mjs make test
+# the tools as installed load and run: their @openmixer/omx-contract resolves through the package's own node_modules,
+# and the panel domain they open at load is the one this build staged for omx-panel-contract (none is installed here)
+tools/installed-tools-check.sh %{buildroot}%{_datadir}/omx-panel %{buildroot}%{omx_contract_dir}
+
+# the unit follows its preset on a first install (enabled), is disabled on erase, and an upgrade starts nothing
+%post
+%{?systemd_post:%systemd_post omx-panel-sync.service}
+
+%preun
+%{?systemd_preun:%systemd_preun omx-panel-sync.service}
+
+%postun
+%{?systemd_postun:%systemd_postun omx-panel-sync.service}
 
 %files
 %license LICENSE
-%doc README.md docs/
+%doc README.md
 %{_bindir}/omx-panel
 %{_bindir}/omx-modgui-sync
 %{_bindir}/omx-complement-sync
+%{_bindir}/omx-panel-sync
 %{_mandir}/man1/omx-panel.1*
 %{_mandir}/man1/omx-modgui-sync.1*
 %{_mandir}/man1/omx-complement-sync.1*
-# installed, never enabled: no preset names them; `systemctl enable omx-modgui-sync` (omx-complement-sync) is the choice
-%{_unitdir}/omx-modgui-sync.service
-%{_unitdir}/omx-complement-sync.service
+%{_mandir}/man1/omx-panel-sync.1*
+# the one pass's unit, enabled by default by the preset; nothing depends on it (`systemctl disable omx-panel-sync` is the choice)
+%{_unitdir}/omx-panel-sync.service
+%{_presetdir}/80-omx-panel.preset
 %dir %{_unitdir}/plugin-qualify-sync.service.d/
-%{_unitdir}/plugin-qualify-sync.service.d/omx-modgui-sync.conf
-%{_unitdir}/plugin-qualify-sync.service.d/omx-complement-sync.conf
+%{_unitdir}/plugin-qualify-sync.service.d/omx-panel-sync.conf
 %dir %{_sysconfdir}/omx/
 %config(noreplace) %{_sysconfdir}/omx/modgui-sync.conf
 %{_datadir}/omx-panel/
+# the catalogs are the language packs' (one per listed language, each /usr/share/omx-panel/catalogs/<lang>.json)
+%exclude %{_datadir}/omx-panel/catalogs/*.json
 %dir %{_datadir}/omx/
 %dir %{_datadir}/omx/skins/
 
+%files contract
+%license LICENSE
+%{omx_contract_dir}/gestures/
+%{omx_contract_dir}/panel/
+%dir %{_includedir}/omxdomain
+%{_includedir}/omxdomain/panel_codes.h
+
+%files -n python3-omx-panel
+%license LICENSE
+%{python3_sitelib}/omx_panel/
+
+%files -n omx-panel-render
+%license LICENSE
+%{_libdir}/libomx-panel-render.so.1
+
+%files -n omx-panel-render-devel
+%{_libdir}/libomx-panel-render.so
+%{_includedir}/omx_panel_render.h
+%{_includedir}/omx_panel_gesture.h
+%{_libdir}/pkgconfig/omx-panel-render.pc
+
+%files -n omx-panel-store
+%license LICENSE
+%{_libdir}/libomx-panel-store.so.0
+%{_bindir}/omx-panel-store
+%{_mandir}/man1/omx-panel-store.1*
+
+%files -n omx-panel-descriptions
+%license LICENSE
+%dir %{_datadir}/omx/panel/
+%{_datadir}/omx/panel/panel.sqlite
+
+%files -n omx-panel-store-devel
+%{_libdir}/libomx-panel-store.so
+%dir %{_includedir}/omx-panel/
+%{_includedir}/omx-panel/omx_panel_store.h
+%{_libdir}/pkgconfig/omx-panel-store.pc
+%dir %{_datadir}/omx-panel-store/
+%{_datadir}/omx-panel-store/panel.sql
+
+# BEGIN langpacks: generated by langpacks.py, do not edit
+%package langpack-ca
+Summary: The ca catalog of omx-panel's codes
+BuildArch: noarch
+Requires: omx-panel = %{version}-%{release}
+Supplements: (omx-panel and langpacks-ca)
+
+%description langpack-ca
+The sentences of omx-panel's codes in the language ca, read by every surface
+that shows them on a host in that locale; without it a surface shows the
+English source sentence.
+
+%files langpack-ca
+%{_datadir}/omx-panel/catalogs/ca.json
+
+%package langpack-es
+Summary: The es catalog of omx-panel's codes
+BuildArch: noarch
+Requires: omx-panel = %{version}-%{release}
+Supplements: (omx-panel and langpacks-es)
+
+%description langpack-es
+The sentences of omx-panel's codes in the language es, read by every surface
+that shows them on a host in that locale; without it a surface shows the
+English source sentence.
+
+%files langpack-es
+%{_datadir}/omx-panel/catalogs/es.json
+
+%package langpack-fr
+Summary: The fr catalog of omx-panel's codes
+BuildArch: noarch
+Requires: omx-panel = %{version}-%{release}
+Supplements: (omx-panel and langpacks-fr)
+
+%description langpack-fr
+The sentences of omx-panel's codes in the language fr, read by every surface
+that shows them on a host in that locale; without it a surface shows the
+English source sentence.
+
+%files langpack-fr
+%{_datadir}/omx-panel/catalogs/fr.json
+
+%package langpack-de
+Summary: The de catalog of omx-panel's codes
+BuildArch: noarch
+Requires: omx-panel = %{version}-%{release}
+Supplements: (omx-panel and langpacks-de)
+
+%description langpack-de
+The sentences of omx-panel's codes in the language de, read by every surface
+that shows them on a host in that locale; without it a surface shows the
+English source sentence.
+
+%files langpack-de
+%{_datadir}/omx-panel/catalogs/de.json
+
+%package langpack-it
+Summary: The it catalog of omx-panel's codes
+BuildArch: noarch
+Requires: omx-panel = %{version}-%{release}
+Supplements: (omx-panel and langpacks-it)
+
+%description langpack-it
+The sentences of omx-panel's codes in the language it, read by every surface
+that shows them on a host in that locale; without it a surface shows the
+English source sentence.
+
+%files langpack-it
+%{_datadir}/omx-panel/catalogs/it.json
+
+%package langpack-pt
+Summary: The pt catalog of omx-panel's codes
+BuildArch: noarch
+Requires: omx-panel = %{version}-%{release}
+Supplements: (omx-panel and langpacks-pt)
+
+%description langpack-pt
+The sentences of omx-panel's codes in the language pt, read by every surface
+that shows them on a host in that locale; without it a surface shows the
+English source sentence.
+
+%files langpack-pt
+%{_datadir}/omx-panel/catalogs/pt.json
+# END langpacks
+
 %changelog
+* Thu Nov 26 2026 Pau Aliagas <linuxnow@gmail.com> - 0.17.1-1
+- The RPMs are built for Fedora aarch64 as well as x86_64: the release
+  matrix is Open-Mixer/.github's shared releases and architectures, with no
+  list of this repository's own.
+- Published by the devel release of the full matrix, with every change
+  merged to devel since 0.17.0.
+
+* Wed Nov 25 2026 Pau Aliagas <linuxnow@gmail.com> - 0.17.0-1
+- Chain 3: V23d P2, a unit is served when omx-contract's PARAM_UNITS_CLAP_ENCODED
+  holds its id (omx-contract-data 3.22.0); the #170 consumers, coef is the plain
+  multiplier in the role table.
+
+* Wed Nov 25 2026 Pau Aliagas <linuxnow@gmail.com> - 0.16.2-1
+- Fix: the units a control can serve are read from PARAM_UNITS_CLAP_ENCODED of
+  omx-contract's param domain. omx-contract 3.22.0 no longer installs
+  param-contract.json, so 0.16.1's `vocabulary` and `describe` refused
+  to run with it (#256). The role table names 3.22.0's ids: coef, dBPerOct
+  and dBPerS (it named x, dB-oct and dB-s).
+- The dependency on omx-contract-data states no version.
+
+* Tue Nov 24 2026 Pau Aliagas <linuxnow@gmail.com> - 0.16.1-1
+- Fix: %check runs from the release tarball, which has no .git: the guard
+  against plugin-hostd's LV2 table reads the files itself (#207). The installed
+  tools check reads the panel domain this build staged for omx-panel-contract
+  (#208). 0.16.0 built no package.
+
+* Sun Nov 22 2026 Pau Aliagas <linuxnow@gmail.com> - 0.16.0-1
+- Sorting pass: V1, V2, V3, V4, V22 and V23d.
+
+* Fri Nov 20 2026 Pau Aliagas <linuxnow@gmail.com> - 0.15.1-1
+- Fix: the installed tools (modgui-gen, look, lv2-complement, modgui-import and
+  the rest that decide run-not-imported with omx-contract's isMain) resolve
+  @openmixer/omx-contract: node_modules/@openmixer/omx-contract links the
+  omx-contract package's /usr/lib/omx-contract, and omx-panel requires
+  omx-contract >= 3.20.2. In 0.15.0 `node /usr/share/omx-panel/tools/modgui-gen.mjs`
+  died with ERR_MODULE_NOT_FOUND. %check runs the installed tools.
+
+* Thu Nov 19 2026 Pau Aliagas <linuxnow@gmail.com> - 0.15.0-1
+- Fedora 45 only (Fedora 44 is dropped); the same release is the first with
+  Debian trixie arm64 packages.
+- New: the vintage knob drawn by the renderer from the look's scene (the C raster
+  paints the bytes the JS painter does), kept in a static-layer cache; the panel
+  domain at 1.1.0, whose x-since is the version of the domain that added each
+  item; the tools decide run-not-imported with omx-contract's isMain, so a bin
+  run through a symlink runs.
+- New: the descriptions store core, packaged: omx-panel-store carries
+  libomx-panel-store.so.0 and the command omx-panel-store; omx-panel-store-devel
+  its .so link, header, pkg-config file and the DDL (panel.sql). Built against
+  SQLite >= 3.38.0.
+
+* Thu Nov 19 2026 Pau Aliagas <linuxnow@gmail.com> - 0.14.0-1
+- Built against omx-contract >= 3.20.0, omx-dsp >= 0.32.3, omx-dsp-wasm >= 0.33.0
+  and plugin-hostd-contract >= 0.20.7: floors only, no ceiling on our packages.
+- New: the panel domain ships alone in omx-panel-contract (contract.d/panel,
+  its catalogs); the MOD GUI generator reads curves from omx-dsp-wasm through a
+  link, with no copy; three MOD GUI looks; the utility panel family; the group
+  model on every surface; the gesture C reference in libomx-panel-render.
+
+* Fri Nov 13 2026 Pau Aliagas <linuxnow@gmail.com> - 0.13.8-1
+- Built against omx-contract >= 3.18.0 and below 4 (was 3.16.0), and plugin-
+  hostd and plugin-hostd-contract >= 0.20.7 and below 0.21 (were 0.20.3):
+  every floor its newest version, served or released before it in the same pass, with its ceiling (D30). The
+  jobs' dnf lines, three of them still at 3.13.0, state the same.
+- New: the spectrum layer, drawn by the renderer on the console analyser's axes
+  (built against omx-dsp >= 0.32.3 and below 0.33); the time_response display
+  kind, a delay's taps and a reverb's decay; describe reads a plugin's served
+  panel as the declared form and takes parameter roles from it.
+- Fixes: the commit-msg hook takes the current stub from the checker's release
+  line; artifact retention is explicit (30 days on a tag, 2 otherwise); the
+  Makefile names the shared checks' checkout through OPENMIXER_DOTGITHUB; the
+  renderer tests remove their scratch directories and read readelf in the C
+  locale; debian/control floors libomx-contract-dev as the spec floors
+  omx-contract-devel; the omx-eq8 fixture matches the installed file.
+- Contract files keep the $schema the floor's reader reads.
+- The organisation's name: FreeMixer becomes Open-Mixer and OpenMixer; an
+  ordinary CI run builds against the channel, not the staging channel.
+- systemd: a sync drop-in's post step exits 0 when its opt-in unit is disabled
+  (plugin-qualify#56).
+
+* Thu Nov 12 2026 Pau Aliagas <linuxnow@gmail.com> - 0.13.7-1
+- tools/gesture-words.mjs ships as a command: executable, its declaration
+  without the shebang. 0.13.6's DEBs failed lintian --fail-on warning
+  (script-not-executable on gesture-words.mjs and gesture-words.d.mts), so
+  0.13.6 published no DEB; the build now refuses a shipped module with a
+  shebang that is not a listed command.
+
+* Thu Nov 12 2026 Pau Aliagas <linuxnow@gmail.com> - 0.13.6-1
+- omx_panel_word_name (the shared library) names each gesture word as
+  schema/gestures.json spells it, from a header generated off gestures.json, and
+  `omx-panel compare describe` answers the compare document's format, slots and
+  ring bound: a host that is not JavaScript reads both instead of keeping its
+  own (#23).
+- Language packs: omx-panel-langpack-<lang> (rpm) and omx-panel-l10n-<lang>
+  (deb), one per language omx-contract lists, each owning
+  /usr/share/omx-panel/catalogs/<lang>.json; the Catalan entries are a person's,
+  the others are made by omx-contract translate. Built against omx-contract >=
+  3.16.0.
+
+* Thu Nov 12 2026 Pau Aliagas <linuxnow@gmail.com> - 0.13.5-1
+- describe serves a plugin's path and text parameters: an LV2 patch:writable
+  parameter of range atom:Path or atom:String is a parameter of kind path or
+  text and a control of the panel's last section, never on a page; a plugin
+  whose only parameters are paths or texts has a panel; a patch parameter of
+  another range is refused by panel.describe.param-unserved
+
+* Wed Nov 11 2026 Pau Aliagas <linuxnow@gmail.com> - 0.13.3-1
+- the meaning each panel role plays is read from the roleMeanings items the
+  installed packages declare in their contract directories (omx-plugins-contract
+  0.19.3 installs omx-plugins'); omx-panel keeps no list of its own, a role no
+  package declares plays none, and one declared twice is refused
+- a level meter of the descriptor's meters[] is the transfer curve's operating
+  point whether or not it names its measurement: clap.meters/1 meters as
+  plugin-hostd 0.20.3 describes them state none
+- runs beside plugin-hostd 0.20.3: plugin-hostd-contract and the recommended
+  plugin-hostd >= 0.20.3 and < 0.21, omx-contract-data >= 3.13.0 and < 4, the
+  recommended omx-plugins-contract >= 0.19.3 and < 0.20
+- tools/modgui-test.sh and tools/modgui-gen.mjs fail with the reason when the
+  panel layout cannot be read (plugin-hostd's LV2 table not installed); both
+  read that as no meters, so a MOD GUI was written without its meter frames and
+  the test passed it (#11)
+
+* Wed Nov 11 2026 Pau Aliagas <linuxnow@gmail.com> - 0.13.2-1
+- tools/modgui-test.sh holds each meter frame the generator draws to the
+  description's symbol, range and unit and counts it; a MOD GUI with meters
+  failed 0.13.1's test with more rows drawn than declared
+
+* Tue Nov 10 2026 Pau Aliagas <linuxnow@gmail.com> - 0.13.1-1
+- the package metadata names Open-Mixer/omx-panel: repository, homepage and
+  bugs in package.json, the Debian and RPM homepage and source; npm refused
+  0.13.0, whose repository named the old organisation
+
+* Mon Nov 09 2026 Pau Aliagas <linuxnow@gmail.com> - 0.13.0-1
+- the renderer ships as a shared library: omx-panel-render carries
+  libomx-panel-render.so.0, omx-panel-render-devel its header, link and
+  pkg-config file; the build is per architecture for it
+- describe --layout, CLAP feature macros, and an EQ band's Q, type and switch
+  inferred from what its words name
+- every code omx-panel emits has en and ca text in schema/codes.json; the
+  meter refusal is panel.describe.meter-refused
+- meters: describe reads the descriptor's meters word, and the renderer and
+  the MOD GUI draw them
+- colour roles: one declared set; look.json and the renderer derive from it
+- runs beside plugin-hostd 0.20.2: plugin-hostd-contract and the recommended
+  plugin-hostd >= 0.20.2 and < 0.21, omx-contract-data >= 3.12.0 and < 4, the
+  recommended omx-plugins-contract >= 0.19.2 and < 0.20
+
+* Mon Nov 09 2026 Pau Aliagas <linuxnow@gmail.com> - 0.12.0-1
+- runs beside plugin-hostd 0.20: plugin-hostd-contract and the recommended
+  plugin-hostd >= 0.20.0 and < 0.21, omx-contract-data >= 3.11.0 and < 4, the
+  recommended omx-plugins-contract >= 0.19.1 and < 0.20
+
+* Sat Nov 07 2026 Pau Aliagas <linuxnow@gmail.com> - 0.11.1-1
+- describe serves what the console's derivation served: a CLAP parameter under its id, a scanned EQ's inferred bands, a factor gain as coef, a default inside the ends, a choice's labels only over integer values
+- The renderer answers input with the one gesture vocabulary (omx_panel_view_input), read from schema/gestures.json; omx-panel-render --input runs a script
+- describe --pages --per-page N: the one cut into pages (Easy first, remote pages as given, a group kept whole); the user's Easy list wins
+- schema/gestures.json declares the gestures of every surface once and is installed
+- The MOD GUI's static curve and band-origin marks through omx-dsp's twin when installed, the frame alone otherwise
+* Fri Nov 06 2026 Pau Aliagas <linuxnow@gmail.com> - 0.11.0-1
+- describe, the one derivation of a panel description: the family rule, the meaning inference, displays with their basis, refusals by code
+- Bars: a section's bar group in the layout, the skin and the MOD GUI; the renderer draws bars, curve frames and host points
+* Fri Nov 06 2026 Pau Aliagas <linuxnow@gmail.com> - 0.10.2-1
+- plugin-hostd-contract >= 0.19.0 and < 0.20, the contract of plugin-hostd 0.19
+* Thu Nov 05 2026 Pau Aliagas <linuxnow@gmail.com> - 0.10.1-1
+- Publish the Debian packages; 0.10.0 published only the RPMs
+
+* Wed Nov 04 2026 Pau Aliagas <linuxnow@gmail.com> - 0.10.0-1
+- visibleWhen: a declared panel shows a control only while another control's value
+  meets a rule; the pages and the MOD GUI follow it (#123)
+- omx-panel modgui --films-only writes the film strips into a built bundle
+- A C renderer for a panel description into a CPU buffer, and its window; a hidden
+  control is not drawn (#120, #124); built in CI, not packaged yet
+- @openmixer/omx-panel/role-table and copies-check are exported
+- The tests read omx-contract's example descriptors; the lilv proofs run in CI
+- The package installs its licence and a short README and no other markdown
+- Every dependency on a sibling states a floor and a ceiling: omx-contract-data >= 3.8.0 and < 4,
+  plugin-hostd-contract >= 0.18.0 and < 0.19, omx-plugins-contract (recommended) >= 0.15.0 and < 0.20
+- SPDX lines are checked by the shared check, by format; copies-check reads a tree or fails
 * Tue Nov 03 2026 Pau Aliagas <linuxnow@gmail.com> - 0.9.1-1
 - 0.9.0 was tagged but not published: the release proof ran make check without
   the shared private-refs check at hand. Everything 0.9.0 carries is in this
